@@ -33,14 +33,35 @@ namespace LagoVista.UserAdmin.Models.Apps
             return InvokeResult.Success;
         }
 
+        private static bool OwnsPartition(string partitionKey, string rowKey, EntityHeader org, EntityHeader user)
+        {
+            return !String.IsNullOrWhiteSpace(org?.Id) && !String.IsNullOrWhiteSpace(user?.Id) &&
+                !String.IsNullOrWhiteSpace(rowKey) &&
+                String.Equals(partitionKey, AppUserInboxItem.ConstructPartitionKey(org.Id, user.Id), StringComparison.Ordinal);
+        }
+
+        private static bool OwnsItem(AppUserInboxItem item, string partitionKey, string rowKey, EntityHeader org, EntityHeader user)
+        {
+            return item != null && String.Equals(item.OrgId, org.Id, StringComparison.Ordinal) &&
+                String.Equals(item.UserId, user.Id, StringComparison.Ordinal) &&
+                String.Equals(item.PartitionKey, partitionKey, StringComparison.Ordinal) &&
+                String.Equals(item.RowKey, rowKey, StringComparison.Ordinal);
+        }
+
         public async Task<InvokeResult> MarkAsReadAsync(string partitionKey, string rowKey, EntityHeader org, EntityHeader user)
         {
-            var item = await this._inboxRepo.GetItemInboxItemAsync(partitionKey, rowKey);
+            if (!OwnsPartition(partitionKey, rowKey, org, user))
+                return InvokeResult.FromError("Inbox item unavailable.");
+
+            var item = await _inboxRepo.GetItemInboxItemAsync(partitionKey, rowKey);
+            if (!OwnsItem(item, partitionKey, rowKey, org, user))
+                return InvokeResult.FromError("Inbox item unavailable.");
+
             if (!item.Viewed)
             {
                 item.Viewed = true;
                 item.ViewedTimeStamp = DateTime.UtcNow.ToJSONString();
-                await this._inboxRepo.UpdateInboxItemAsync(item);
+                await _inboxRepo.UpdateInboxItemAsync(item);
             }
 
             return InvokeResult.Success;
@@ -48,7 +69,14 @@ namespace LagoVista.UserAdmin.Models.Apps
 
         public async Task<InvokeResult> DeleteItemAsync(string partitionKey, string rowKey, EntityHeader org, EntityHeader user)
         {
-            await this._inboxRepo.DeleteItemAsync(partitionKey, rowKey);
+            if (!OwnsPartition(partitionKey, rowKey, org, user))
+                return InvokeResult.FromError("Inbox item unavailable.");
+
+            var item = await _inboxRepo.GetItemInboxItemAsync(partitionKey, rowKey);
+            if (!OwnsItem(item, partitionKey, rowKey, org, user))
+                return InvokeResult.FromError("Inbox item unavailable.");
+
+            await _inboxRepo.DeleteItemAsync(partitionKey, rowKey);
             return InvokeResult.Success;
         }
 
