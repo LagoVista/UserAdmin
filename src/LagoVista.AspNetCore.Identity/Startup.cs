@@ -57,7 +57,8 @@ namespace LagoVista.AspNetCore.Identity
             services.AddScoped<IExternalLoginManager, ExternalLoginManager>();
             services.AddScoped<IAppUserMfaManager, AppUserMfaManager>();
             services.AddHttpContextAccessor();
-            if (configuration.GetValue<bool>("BrowserInstallation:Enabled"))
+            if (!string.IsNullOrWhiteSpace(configuration["BrowserInstallation:ApplicationId"]) &&
+                !string.IsNullOrWhiteSpace(configuration["BrowserInstallation:OwnerOrganizationId"]))
                 services.AddBrowserInstallationBinding(async (provider, context) =>
                 {
                     var resolver = provider.GetService<IBrowserInstallationApplicationResolver>();
