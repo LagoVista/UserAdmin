@@ -51,9 +51,7 @@ namespace LagoVista.AspNetCore.Identity.Services
                 var restClient = new TwilioRestClient(_settings.SmsServer.AccountId, _settings.SmsServer.AccessKey);
                 await MessageResource.CreateAsync(to: new PhoneNumber(number), from: new PhoneNumber(_settings.FromPhoneNumber), body: contents);
 
-                _adminLogger.AddCustomEvent(Core.PlatformSupport.LogLevel.Verbose, "[TwilioSMSSender_SendAsync]", $"[TwilioSMSSender_SendAsync] - {number}",
-                    new System.Collections.Generic.KeyValuePair<string, string>("number", number),
-                    new System.Collections.Generic.KeyValuePair<string, string>("content", contents));
+                _adminLogger.AddCustomEvent(Core.PlatformSupport.LogLevel.Verbose, "[TwilioSMSSender_SendAsync]", "SMS accepted by provider.");
 
                 SendSMSMessage.Inc();
 
@@ -61,12 +59,8 @@ namespace LagoVista.AspNetCore.Identity.Services
             }
             catch (Exception ex)
             {
-                _adminLogger.AddException("[TwilioSMSSender_SendAsync]", ex,
-    new System.Collections.Generic.KeyValuePair<string, string>("number", number),
-    new System.Collections.Generic.KeyValuePair<string, string>("contents", contents));
-
-                return InvokeResult.FromException("TwilioSMSSender_SendAsync", ex);
-
+                _adminLogger.AddCustomEvent(Core.PlatformSupport.LogLevel.Error, "[TwilioSMSSender_SendAsync]", "SMS delivery failed: " + ex.GetType().Name);
+                return InvokeResult.FromError("SMS delivery failed. Verify the number and SMS provider configuration.");
             }
         }
     }
