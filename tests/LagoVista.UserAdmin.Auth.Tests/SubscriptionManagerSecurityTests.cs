@@ -180,6 +180,7 @@ namespace LagoVista.UserAdmin.Auth.Tests
                 PaymentAccountType = "stripe",
                 PaymentTokenCustomerId = "payment-customer-original",
                 PaymentTokenSecretId = "secret-original",
+                PaymentToken = "synthetic-existing-payment-token",
                 PaymentTokenStatus = Subscription.PaymentTokenStatus_OK,
                 Status = Subscription.Status_OK,
                 IsActive = true,
@@ -194,6 +195,7 @@ namespace LagoVista.UserAdmin.Auth.Tests
                 PaymentAccountType = "attacker-provider",
                 PaymentTokenCustomerId = "attacker-payment-customer",
                 PaymentTokenSecretId = "secret-attacker",
+                PaymentToken = "synthetic-existing-payment-token",
                 Name = "Updated subscription",
                 Key = "standard",
                 Start = CalendarDate.Today()
