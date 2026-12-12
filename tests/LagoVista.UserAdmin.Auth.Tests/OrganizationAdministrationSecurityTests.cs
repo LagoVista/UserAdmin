@@ -36,6 +36,8 @@ namespace LagoVista.UserAdmin.Auth.Tests
             internal readonly Mock<IUserManager> Users = new();
             internal readonly Mock<IAppUserRepo> Repo = new();
             internal readonly Mock<IInviteUserRepo> Invites = new();
+            internal readonly Mock<IOrganizationRepo> OrganizationRepo = new();
+            internal readonly Mock<IOrganizationManager> OrganizationManager = new();
             internal readonly Mock<IEmailSender> Email = new();
             internal readonly Mock<ISecurity> Security = new();
             internal readonly AppUser Admin = new AppUser("admin@example.invalid", "admin", "Admin") { Id = ActorId, IsOrgAdmin = true };
@@ -67,12 +69,15 @@ namespace LagoVista.UserAdmin.Auth.Tests
             internal OrgManager Organizations()
             {
                 var core = new Mock<ICoreAppServices>();
+                var appConfig = new Mock<IAppConfig>();
+                appConfig.SetupGet(x => x.AppName).Returns("NuvIoT");
+                appConfig.SetupGet(x => x.WebAddress).Returns("https://example.invalid");
                 core.SetupGet(x => x.Logger).Returns(Mock.Of<ILogger>());
-                core.SetupGet(x => x.AppConfig).Returns(Mock.Of<IAppConfig>());
+                core.SetupGet(x => x.AppConfig).Returns(appConfig.Object);
                 core.SetupGet(x => x.DependencyManager).Returns(Mock.Of<IDependencyManager>());
                 core.SetupGet(x => x.Security).Returns(Security.Object);
                 core.SetupGet(x => x.Clock).Returns(Mock.Of<IClock>());
-                return new OrgManager(Mock.Of<IOrganizationRepo>(), Mock.Of<IOrgLocationRepo>(),
+                return new OrgManager(OrganizationRepo.Object, Mock.Of<IOrgLocationRepo>(),
                     Memberships.Object, Repo.Object, Invites.Object, Mock.Of<ILocationUserRepo>(),
                     Mock.Of<ILocationRoleRepo>(), Email.Object, Mock.Of<IOrgInitializer>(), new DefaultRoleList(),
                     Mock.Of<IOwnedObjectRepo>(), Mock.Of<IUserRoleRepo>(), Mock.Of<IUserRoleManager>(),
@@ -81,7 +86,7 @@ namespace LagoVista.UserAdmin.Auth.Tests
             }
 
             internal AppUserManager Accounts() => new AppUserManager(Repo.Object, Mock.Of<IUserRoleRepo>(),
-                Mock.Of<IDependencyManager>(), Security.Object, Mock.Of<IAdminLogger>(), Mock.Of<IOrganizationManager>(),
+                Mock.Of<IDependencyManager>(), Security.Object, Mock.Of<IAdminLogger>(), OrganizationManager.Object,
                 Memberships.Object, Mock.Of<IAppConfig>(), Mock.Of<IUserVerficationManager>(),
                 Mock.Of<IOrganizationRepo>(), Mock.Of<IAuthTokenManager>(), Mock.Of<ISubscriptionManager>(),
                 Users.Object, Mock.Of<ISecureStorage>(), Mock.Of<IBackgroundServiceTaskQueue>(),
@@ -171,6 +176,96 @@ namespace LagoVista.UserAdmin.Auth.Tests
             Assert.That(result.Successful, Is.True);
             Assert.That(f.Target.IsAccountDisabled, Is.True);
             f.Repo.Verify(x => x.UpdateAsync(f.Target), Times.Once);
+        }
+
+        [TestCase("ordinary")]
+        [TestCase("removed")]
+        [TestCase("disabled")]
+        [TestCase("anonymous")]
+        [TestCase("device")]
+        [TestCase("foreign-target")]
+        [TestCase("system-target")]
+        public async Task ApprovalDenialPrecedesTargetMutation(string scenario)
+        {
+            var f = new Fixture(scenario);
+            var result = await f.Accounts().SetApprovedAsync(TargetId, Org, Actor);
+            Assert.That(result.Successful, Is.False);
+            f.Repo.Verify(x => x.UpdateAsync(It.IsAny<AppUser>()), Times.Never);
+        }
+
+        [Test]
+        public async Task ApprovalActivatesPendingSameOrganizationAccountAfterMembershipAuthorization()
+        {
+            var f = new Fixture("allowed");
+            f.Target.IsAccountDisabled = true;
+            f.OrganizationManager.Setup(x => x.GetOrganizationAsync(OrgId, Org, Actor))
+                .ReturnsAsync(new Organization { Id = OrgId, Name = "Test organization", Namespace = "testorg" });
+            f.Repo.Setup(x => x.UpdateAsync(f.Target)).Returns(Task.CompletedTask);
+
+            var result = await f.Accounts().SetApprovedAsync(TargetId, Org, Actor);
+
+            Assert.That(result.Successful, Is.True);
+            Assert.That(f.Target.EmailConfirmed, Is.True);
+            Assert.That(f.Target.PhoneNumberConfirmed, Is.True);
+            Assert.That(f.Target.IsAccountDisabled, Is.False);
+            f.Repo.Verify(x => x.UpdateAsync(f.Target), Times.Once);
+        }
+
+        [Test]
+        public async Task InvitationCreationReplacesExistingInvitationOnlyAfterAuthorizationAndSendsNewInvitation()
+        {
+            var f = new Fixture("allowed");
+            var organization = new Organization { Id = OrgId, Name = "Test organization", Namespace = "testorg" };
+            var oldInvite = new Invitation
+            {
+                RowKey = InviteId, PartitionKey = OrgId, OrganizationId = OrgId,
+                Status = Invitation.StatusTypes.Sent
+            };
+            Invitation created = null;
+            f.OrganizationRepo.Setup(x => x.GetOrganizationAsync(OrgId)).ReturnsAsync(organization);
+            f.Repo.Setup(x => x.FindByIdAsync(ActorId)).ReturnsAsync(f.Admin);
+            f.Memberships.Setup(x => x.QueryOrgHasUserByEmailAsync(OrgId, "invite@example.invalid")).ReturnsAsync(false);
+            f.Invites.Setup(x => x.GetInviteByOrgIdAndEmailAsync(OrgId, "invite@example.invalid")).ReturnsAsync(oldInvite);
+            f.Invites.Setup(x => x.InsertInvitationAsync(It.IsAny<Invitation>()))
+                .Callback<Invitation>(invite => created = invite).Returns(Task.CompletedTask);
+            f.Invites.Setup(x => x.GetInvitationAsync(It.IsAny<string>())).ReturnsAsync(() => created);
+            f.Invites.Setup(x => x.UpdateInvitationAsync(It.IsAny<Invitation>())).Returns(Task.CompletedTask);
+            f.Email.Setup(x => x.SendAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+                    Org, Actor, It.IsAny<string>(), It.IsAny<string>()))
+                .ReturnsAsync(InvokeResult.Success);
+
+            var result = await f.Organizations().InviteUserAsync(
+                new InviteUser { Name = "Invited User", Email = "invite@example.invalid", Message = "Welcome" }, Org, Actor);
+
+            Assert.That(result.Successful, Is.True, result.ErrorMessage);
+            Assert.That(oldInvite.Status, Is.EqualTo(Invitation.StatusTypes.Replaced));
+            Assert.That(created, Is.Not.Null);
+            Assert.That(created.OrganizationId, Is.EqualTo(OrgId));
+            Assert.That(created.PartitionKey, Is.EqualTo(OrgId));
+            Assert.That(created.Status, Is.EqualTo(Invitation.StatusTypes.Sent));
+            f.Invites.Verify(x => x.InsertInvitationAsync(It.IsAny<Invitation>()), Times.Once);
+            f.Email.Verify(x => x.SendAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+                Org, Actor, It.IsAny<string>(), It.IsAny<string>()), Times.Once);
+        }
+
+        [Test]
+        public async Task InvitationResendRequiresSameOrganizationAndUpdatesStatusAfterSuccessfulDelivery()
+        {
+            var f = new Fixture("allowed");
+            var invite = new Invitation { RowKey = InviteId, PartitionKey = OrgId, OrganizationId = OrgId, Email = "invite@example.invalid", Status = Invitation.StatusTypes.Sent };
+            f.Invites.Setup(x => x.GetInvitationAsync(InviteId)).ReturnsAsync(invite);
+            f.Email.Setup(x => x.SendAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+                    Org, Actor, It.IsAny<string>(), It.IsAny<string>()))
+                .ReturnsAsync(InvokeResult.Success);
+            f.Invites.Setup(x => x.UpdateInvitationAsync(invite)).Returns(Task.CompletedTask);
+
+            var result = await f.Organizations().ResendInvitationAsync(InviteId, Org, Actor);
+
+            Assert.That(result.Successful, Is.True);
+            Assert.That(invite.Status, Is.EqualTo(Invitation.StatusTypes.Resent));
+            f.Email.Verify(x => x.SendAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+                Org, Actor, It.IsAny<string>(), It.IsAny<string>()), Times.Once);
+            f.Invites.Verify(x => x.UpdateInvitationAsync(invite), Times.Once);
         }
 
         [TestCase("ordinary", false)]

@@ -720,7 +720,9 @@ namespace LagoVista.UserAdmin.Managers
 
 
             var user = await _appUserRepo.FindByIdAsync(userId);
-            if (user == null || user.IsSystemAdmin || user.IsAccountDisabled)
+            // Approval is the existing activation transition for a pending same-org account.
+            // Keep that behavior, but never let an organization administrator approve a system account.
+            if (user == null || user.IsSystemAdmin)
                 return InvokeResult.FromError("Target account cannot be approved by organization administration.");
             await AuthorizeAsync(approvingUser, org, "SetApporvedStatus", userId);
             user.EmailConfirmed = true;
