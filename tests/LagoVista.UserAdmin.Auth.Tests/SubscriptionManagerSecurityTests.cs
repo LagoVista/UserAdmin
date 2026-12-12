@@ -189,7 +189,9 @@ namespace LagoVista.UserAdmin.Auth.Tests
                 PaymentAccountType = "attacker-provider",
                 PaymentTokenCustomerId = "attacker-payment-customer",
                 PaymentTokenSecretId = "secret-attacker",
-                Name = "Updated subscription"
+                Name = "Updated subscription",
+                Key = "standard",
+                Start = CalendarDate.Today()
             };
             Subscription stored = null;
             f.Subscriptions.Setup(x => x.GetSubscriptionAsync(old.Id, Org, Actor)).ReturnsAsync(old);
@@ -221,7 +223,14 @@ namespace LagoVista.UserAdmin.Auth.Tests
                 PaymentTokenStatus = Subscription.PaymentTokenStatus_OK,
                 Status = Subscription.Status_OK
             };
-            var submitted = new Subscription { Id = old.Id, PaymentToken = "synthetic-new-payment-token" };
+            var submitted = new Subscription
+            {
+                Id = old.Id,
+                Name = "Updated subscription",
+                Key = "standard",
+                Start = CalendarDate.Today(),
+                PaymentToken = "synthetic-new-payment-token"
+            };
             var order = new System.Collections.Generic.List<string>();
             f.Subscriptions.Setup(x => x.GetSubscriptionAsync(old.Id, Org, Actor)).ReturnsAsync(old);
             f.Payments.Setup(x => x.CreateCustomerAsync(old.Id.ToString(), "synthetic-new-payment-token"))
