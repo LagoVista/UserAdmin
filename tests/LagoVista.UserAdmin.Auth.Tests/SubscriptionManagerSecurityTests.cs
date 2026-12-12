@@ -244,9 +244,9 @@ namespace LagoVista.UserAdmin.Auth.Tests
             };
             var order = new System.Collections.Generic.List<string>();
             f.Subscriptions.Setup(x => x.GetSubscriptionAsync(old.Id, Org, Actor)).ReturnsAsync(old);
-            f.Payments.Setup(x => x.CreateCustomerAsync(old.Id.ToString(), "synthetic-new-payment-token"))
+            f.Payments.Setup(x => x.AddPaymentSource("customer-original", "synthetic-new-payment-token"))
                 .Callback(() => order.Add("payment"))
-                .ReturnsAsync(InvokeResult<string>.Create("customer-new"));
+                .ReturnsAsync(InvokeResult.Success);
             f.SecureStorage.Setup(x => x.AddSecretAsync(Org, "synthetic-new-payment-token"))
                 .Callback(() => order.Add("secret-add"))
                 .ReturnsAsync(InvokeResult<string>.Create("secret-new"));
@@ -262,7 +262,7 @@ namespace LagoVista.UserAdmin.Auth.Tests
             Assert.That(result.Successful, Is.True);
             Assert.That(order, Is.EqualTo(new[] { "payment", "secret-add", "persist", "secret-remove" }));
             Assert.That(submitted.PaymentTokenSecretId, Is.EqualTo("secret-new"));
-            Assert.That(submitted.PaymentAccountId, Is.EqualTo("customer-new"));
+            Assert.That(submitted.PaymentAccountId, Is.EqualTo("customer-original"));
             Assert.That(submitted.PaymentToken, Is.Null);
         }
     }

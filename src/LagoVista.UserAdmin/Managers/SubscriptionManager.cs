@@ -272,7 +272,7 @@ namespace LagoVista.UserAdmin.Managers
             var oldSecretId = oldSubscription.PaymentTokenSecretId;
             if (oldSubscription.PaymentToken != subscription.PaymentToken)
             {
-                if (String.IsNullOrEmpty(oldSubscription.PaymentToken))
+                if (String.IsNullOrEmpty(oldSubscription.PaymentAccountId))
                 {
                     var result = await _paymentCustomers.CreateCustomerAsync(subscription.Id.ToString(), subscription.PaymentToken);
                     if (!result.Successful) return result.ToInvokeResult();
@@ -282,6 +282,7 @@ namespace LagoVista.UserAdmin.Managers
                 {
                     var result = await _paymentCustomers.AddPaymentSource(oldSubscription.PaymentAccountId, subscription.PaymentToken);
                     if (!result.Successful) return result.ToInvokeResult();
+                    subscription.PaymentAccountId = oldSubscription.PaymentAccountId;
                 }
 
                 // Store the replacement before retiring the persisted secret reference.
