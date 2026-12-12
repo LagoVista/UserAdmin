@@ -105,6 +105,27 @@ namespace LagoVista.AspNetCore.Identity.Managers
         public const string OrgRequireMfa = "com.lagovista.iot.org.requiremfa";
         public const string OrgMfaFreshWindowMinutes = "com.lagovista.iot.org.mfafreshwindowminutes";
 
+        // Administrative authorization consumes a single true claim from an authenticated
+        // identity, never mere presence or an ambiguous combination of claims.
+        public static bool HasPrivilegeClaim(ClaimsPrincipal principal, string claimType)
+        {
+            if (principal?.Identity is not ClaimsIdentity identity || !identity.IsAuthenticated)
+                return false;
+
+            bool RestrictedFlag(string type) => principal.FindAll(type).Any(c =>
+                !String.Equals(c.Value, Boolean.FalseString, StringComparison.OrdinalIgnoreCase));
+
+            if (RestrictedFlag(Anonymous) || RestrictedFlag(IsUserDevice) ||
+                principal.FindAll(IdentityStage).Any(c => c.Value != RegisteredIdentityStage) ||
+                principal.FindAll(Logintype).Any(c => c.Value == nameof(DeviceOwnerUser) ||
+                    c.Value == LoginTypes.DeviceOwner.ToString()))
+                return false;
+
+            var claims = principal.FindAll(claimType).ToArray();
+            return claims.Length == 1 && identity.Claims.Contains(claims[0]) &&
+                String.Equals(claims[0].Value, Boolean.TrueString, StringComparison.OrdinalIgnoreCase);
+        }
+
         private void LogClaims(AppUser user, List<Claim> claims)
         {
             var args = claims.Select(c => $"={c.Value}".ToKVP(c.Type));
@@ -116,7 +137,7 @@ namespace LagoVista.AspNetCore.Identity.Managers
         {
             if (user.LoginType == LoginTypes.DeviceOwner) return GetClaimsForDeviceOwner(user);
 
-            var isOwner = user.CurrentOrganizationRoles != null && user.CurrentOrganizationRoles.Select(role => role.Id == "ACDC1BADF00D1CAFEF12CE0FF55F2B01").Any();
+            var isOwner = user.CurrentOrganizationRoles?.Any(role => role?.Id == "ACDC1BADF00D1CAFEF12CE0FF55F2B01") == true;
 
             var claims = new List<Claim> {
                 new Claim(Logintype, user.LoginType.ToString()),
@@ -247,7 +268,9 @@ namespace LagoVista.AspNetCore.Identity.Managers
         {
             if (user.LoginType == LoginTypes.DeviceOwner) return GetClaimsForDeviceOwner(user);
 
-            var isOwner = user.CurrentOrganizationRoles != null && user.CurrentOrganizationRoles.Select(role => role.Id == "ACDC1BADF00D1CAFEF12CE0FF55F2B01").Any();
+            var isOwner = org != null && user.CurrentOrganization != null &&
+                String.Equals(user.CurrentOrganization.Id.ToString(), org.Id, StringComparison.OrdinalIgnoreCase) &&
+                user.CurrentOrganizationRoles?.Any(role => role?.Id == "ACDC1BADF00D1CAFEF12CE0FF55F2B01") == true;
 
             var claims = new List<Claim> {
                 new Claim(Logintype, nameof(AppUser)),
