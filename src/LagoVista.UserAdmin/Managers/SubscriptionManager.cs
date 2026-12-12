@@ -27,28 +27,44 @@ namespace LagoVista.UserAdmin.Managers
         readonly ISubscriptionRepo _subscriptionRepo;
         readonly ISubscriptionResourceRepo _subscriptionResourceRepo;
         readonly IAppUserRepo _appUserRepo;
+        readonly IOrgUserRepo _orgUserRepo;
         readonly IOrganizationRepo _organizationRepo;
         readonly ISecureStorage _secureStorage;
 
-        public SubscriptionManager(ISubscriptionRepo subscriptionRepo, ISecureStorage secureStorage, IDependencyManager depManager, IPaymentCustomers paymentCustomers, IAppUserRepo appUserRepo, IOrganizationRepo organizationRepo,
+        public SubscriptionManager(ISubscriptionRepo subscriptionRepo, ISecureStorage secureStorage, IDependencyManager depManager, IPaymentCustomers paymentCustomers, IAppUserRepo appUserRepo, IOrgUserRepo orgUserRepo, IOrganizationRepo organizationRepo,
             ISubscriptionResourceRepo subscriptionResourceRepo, ISecurity security, IAdminLogger logger, IAppConfig appConfig) : base(logger, appConfig, depManager, security)
         {
             _subscriptionRepo = subscriptionRepo ?? throw new ArgumentNullException(nameof(subscriptionRepo));
             _paymentCustomers = paymentCustomers ?? throw new ArgumentNullException(nameof(paymentCustomers));
             _subscriptionResourceRepo = subscriptionResourceRepo ?? throw new ArgumentNullException(nameof(subscriptionResourceRepo));
             _appUserRepo = appUserRepo ?? throw new ArgumentNullException(nameof(appUserRepo));
+            _orgUserRepo = orgUserRepo ?? throw new ArgumentNullException(nameof(orgUserRepo));
             _organizationRepo = organizationRepo ?? throw new ArgumentNullException(nameof(organizationRepo));
             _secureStorage = secureStorage ?? throw new ArgumentNullException(nameof(secureStorage));
         }
 
         public async Task<InvokeResult> AddSubscriptionAsync(Subscription subscription, EntityHeader org, EntityHeader user)
         {
+            if (!await IsOrganizationAdministratorAsync(org, user))
+                return InvokeResult.FromError("An active organization administrator is required to manage subscriptions.");
+
+            return await AddSubscriptionCoreAsync(subscription, org, user);
+        }
+
+        private async Task<InvokeResult> AddSubscriptionCoreAsync(Subscription subscription, EntityHeader org, EntityHeader user)
+        {
             if (subscription == null) throw new ArgumentNullException(nameof(subscription));
-            
+            if (EntityHeader.IsNullOrEmpty(org) || EntityHeader.IsNullOrEmpty(user))
+                return InvokeResult.FromError("Organization and user are required.");
+
+            if (!EntityHeader.IsNullOrEmpty(subscription.OwnerOrganization) &&
+                !String.Equals(subscription.OwnerOrganization.Id, org.Id, StringComparison.OrdinalIgnoreCase))
+                return InvokeResult.FromError("Subscription organization does not match the authorized organization.");
+
             var timeStamp = UtcTimestamp.Now;
-            if(EntityHeader.IsNullOrEmpty(subscription.OwnerOrganization)) subscription.OwnerOrganization = org;
-            if(EntityHeader.IsNullOrEmpty(subscription.CreatedBy)) subscription.CreatedBy = user;
-            if(EntityHeader.IsNullOrEmpty(subscription.LastUpdatedBy)) subscription.LastUpdatedBy = user;
+            subscription.OwnerOrganization = org;
+            subscription.CreatedBy = user;
+            subscription.LastUpdatedBy = user;
             if(String.IsNullOrEmpty(subscription.CreationDate)) subscription.CreationDate = timeStamp;
             if(String.IsNullOrEmpty(subscription.LastUpdatedDate)) subscription.LastUpdatedDate = timeStamp;
 
@@ -116,7 +132,9 @@ namespace LagoVista.UserAdmin.Managers
                 return await EnsureProvisionalDefaultSubscriptionAsync(existing, org, user);
             }
 
-            var addResult = await AddSubscriptionAsync(subscription, org, user);
+            // Provisional environment bootstrap is an internal provisioning path, not an
+            // organization-admin REST operation. Keep it separate from the guarded public method.
+            var addResult = await AddSubscriptionCoreAsync(subscription, org, user);
             if (!addResult.Successful) return addResult;
 
             return await EnsureProvisionalDefaultSubscriptionAsync(subscription, org, user);
@@ -152,6 +170,21 @@ namespace LagoVista.UserAdmin.Managers
             return subscription;
         }
 
+        private async Task<bool> IsOrganizationAdministratorAsync(EntityHeader org, EntityHeader user)
+        {
+            if (EntityHeader.IsNullOrEmpty(org) || EntityHeader.IsNullOrEmpty(user)) return false;
+            var actor = await _appUserRepo.FindByIdAsync(user.Id);
+            return await OrganizationAdministration.IsAdministratorAsync(_orgUserRepo, actor, org, user);
+        }
+
+        public async Task<Subscription> GetSubscriptionForOrganizationAdminAsync(GuidString36 id, EntityHeader org, EntityHeader user)
+        {
+            if (!await IsOrganizationAdministratorAsync(org, user))
+                throw new NotAuthorizedException("An active organization administrator is required to view subscriptions.");
+
+            return await GetSubscriptionAsync(id, org, user);
+        }
+
         public async Task<Subscription> GetSubscriptionAsync(GuidString36 id, EntityHeader org, EntityHeader user)
         {
             var subscription = await _subscriptionRepo.GetSubscriptionAsync(id, org, user);
@@ -172,6 +205,9 @@ namespace LagoVista.UserAdmin.Managers
 
         public async Task<ListResponse<SubscriptionResource>> GetResourcesForSubscriptionAsync(GuidString36 subscriptionId, ListRequest listRequest, EntityHeader org, EntityHeader user)
         {
+            if (!await IsOrganizationAdministratorAsync(org, user))
+                throw new NotAuthorizedException("An active organization administrator is required to view subscription resources.");
+
             var subscription = await GetSubscriptionAsync(subscriptionId, org, user);
             await AuthorizeAsync(user, org, "getResourcesForSubscription", subscription);
 
@@ -180,26 +216,60 @@ namespace LagoVista.UserAdmin.Managers
 
         public async Task<ListResponse<SubscriptionSummary>> GetSubscriptionsForOrgAsync(ListRequest listRequest, EntityHeader org, EntityHeader user)
         {
-            await AuthorizeOrgAccessAsync(user, org, typeof(SubscriptionSummary));
+            if (!await IsOrganizationAdministratorAsync(org, user))
+                throw new NotAuthorizedException("An active organization administrator is required to view subscriptions.");
 
             return await _subscriptionRepo.GetSubscriptionsForOrgAsync(org, user, listRequest);
         }
 
         public async Task<ListResponse<SubscriptionSummary>> GetSubscriptionsForCustomerAsync(GuidString36 customerId, ListRequest listRequest, EntityHeader org, EntityHeader user)
         {
-            await AuthorizeOrgAccessAsync(user, org, typeof(SubscriptionSummary));
+            if (!await IsOrganizationAdministratorAsync(org, user))
+                throw new NotAuthorizedException("An active organization administrator is required to view subscriptions.");
 
             return await _subscriptionRepo.GetSubscriptionsForCustomerAsync(customerId, org, user, listRequest);
         }
 
         public async Task<InvokeResult> UpdateSubscriptionAsync(Subscription subscription, EntityHeader org, EntityHeader user)
         {
-            await AuthorizeAsync(user, org, "updateSubscription", subscription);
+            if (subscription == null) return InvokeResult.FromError("Subscription is required.");
+            if (!await IsOrganizationAdministratorAsync(org, user))
+                return InvokeResult.FromError("An active organization administrator is required to manage subscriptions.");
 
+            // Load and authorize the persisted record before trusting any submitted ownership,
+            // audit or payment-storage references.
             var oldSubscription = await _subscriptionRepo.GetSubscriptionAsync(subscription.Id, org, user);
+            if (oldSubscription == null || EntityHeader.IsNullOrEmpty(oldSubscription.OwnerOrganization) ||
+                !String.Equals(oldSubscription.OwnerOrganization.Id, org.Id, StringComparison.OrdinalIgnoreCase))
+                return InvokeResult.FromError("Subscription not found in the authorized organization.");
+
+            if (!EntityHeader.IsNullOrEmpty(subscription.OwnerOrganization) &&
+                !String.Equals(subscription.OwnerOrganization.Id, org.Id, StringComparison.OrdinalIgnoreCase))
+                return InvokeResult.FromError("Subscription organization does not match the authorized organization.");
+
+            subscription.OwnerOrganization = oldSubscription.OwnerOrganization;
+            subscription.CreatedBy = oldSubscription.CreatedBy;
+            subscription.CreationDate = oldSubscription.CreationDate;
+            subscription.LastUpdatedBy = user;
+            subscription.LastUpdatedDate = UtcTimestamp.Now;
+            subscription.PaymentAccountId = oldSubscription.PaymentAccountId;
+            subscription.PaymentAccountType = oldSubscription.PaymentAccountType;
+            subscription.PaymentTokenCustomerId = oldSubscription.PaymentTokenCustomerId;
+            subscription.PaymentTokenSecretId = oldSubscription.PaymentTokenSecretId;
+            subscription.PaymentTokenStatus = oldSubscription.PaymentTokenStatus;
+            subscription.PaymentTokenDate = oldSubscription.PaymentTokenDate;
+            subscription.PaymentTokenExpires = oldSubscription.PaymentTokenExpires;
+            subscription.Status = oldSubscription.Status;
+            subscription.IsTrial = oldSubscription.IsTrial;
+            subscription.IsActive = oldSubscription.IsActive;
+            subscription.ActiveDate = oldSubscription.ActiveDate;
+            subscription.InActiveDate = oldSubscription.InActiveDate;
+            subscription.TrialStartDate = oldSubscription.TrialStartDate;
+            subscription.TrialExpirationDate = oldSubscription.TrialExpirationDate;
 
             ValidationCheck(subscription, Actions.Update);
 
+            var oldSecretId = oldSubscription.PaymentTokenSecretId;
             if (oldSubscription.PaymentToken != subscription.PaymentToken)
             {
                 if (String.IsNullOrEmpty(oldSubscription.PaymentToken))
@@ -210,21 +280,15 @@ namespace LagoVista.UserAdmin.Managers
                 }
                 else
                 {
-                    var result = await _paymentCustomers.AddPaymentSource(subscription.PaymentAccountId, subscription.PaymentToken);
+                    var result = await _paymentCustomers.AddPaymentSource(oldSubscription.PaymentAccountId, subscription.PaymentToken);
                     if (!result.Successful) return result.ToInvokeResult();
                 }
 
-                if(!String.IsNullOrEmpty(subscription.PaymentTokenSecretId))
-                {
-                    var deleteResult = await _secureStorage.RemoveSecretAsync(org, subscription.PaymentTokenSecretId);
-                    if (!deleteResult.Successful) return deleteResult.ToInvokeResult();
-                }
-
+                // Store the replacement before retiring the persisted secret reference.
                 var secretId = await _secureStorage.AddSecretAsync(org, subscription.PaymentToken);
-                if(!secretId.Successful)  return secretId.ToInvokeResult();
+                if (!secretId.Successful) return secretId.ToInvokeResult();
                 subscription.PaymentTokenSecretId = secretId.Result;
                 subscription.PaymentToken = null;
-
                 subscription.PaymentTokenStatus = Subscription.PaymentTokenStatus_OK;
                 subscription.Status = Subscription.Status_OK;
                 subscription.PaymentTokenDate = CalendarDate.Today();
@@ -232,7 +296,14 @@ namespace LagoVista.UserAdmin.Managers
 
             await _subscriptionRepo.UpdateSubscriptionAsync(subscription, org, user);
 
-            return new InvokeResult();
+            if (!String.IsNullOrEmpty(oldSecretId) && oldSecretId != subscription.PaymentTokenSecretId)
+            {
+                var deleteResult = await _secureStorage.RemoveSecretAsync(org, oldSecretId);
+                if (!deleteResult.Successful)
+                    return InvokeResult.FromError("Subscription updated; previous payment secret cleanup failed.");
+            }
+
+            return InvokeResult.Success;
         }
 
         public async Task<InvokeResult> DeleteSubscriptionsForOrgAsync(string orgId, EntityHeader org, EntityHeader user)

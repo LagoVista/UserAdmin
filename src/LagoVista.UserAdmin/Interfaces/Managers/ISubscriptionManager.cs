@@ -22,6 +22,7 @@ namespace LagoVista.UserAdmin.Interfaces.Managers
         Task<InvokeResult> PurgeProvisionalSubscriptionAsync(string subscriptionId, string orgId, string appUserId);
         Task<Subscription> GetTrialSubscriptionAsync(EntityHeader org, EntityHeader user);
         Task<Subscription> GetSubscriptionAsync(GuidString36 id, EntityHeader org, EntityHeader user);
+        Task<Subscription> GetSubscriptionForOrganizationAdminAsync(GuidString36 id, EntityHeader org, EntityHeader user);
         Task<ListResponse<SubscriptionResource>> GetResourcesForSubscriptionAsync(GuidString36 subscriptionId, ListRequest listRequest, EntityHeader org, EntityHeader user);
         Task<ListResponse<SubscriptionSummary>> GetSubscriptionsForOrgAsync(ListRequest listRequest, EntityHeader org, EntityHeader user);
         Task<ListResponse<SubscriptionSummary>> GetSubscriptionsForCustomerAsync(GuidString36 customerId, ListRequest listRequest, EntityHeader org, EntityHeader user);
