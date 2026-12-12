@@ -116,7 +116,8 @@ namespace LagoVista.UserAdmin.Auth.Tests
             f.Users.Setup(x => x.FindByIdAsync(ActorId)).ReturnsAsync(new AppUser("bootstrap@example.invalid", "bootstrap", "Bootstrap")
             {
                 Id = ActorId,
-                LoginType = LoginTypes.Anonymous
+                LoginType = LoginTypes.DeviceOwner,
+                IsAnonymous = true
             });
 
             var result = await f.Create().EnsureProvisionalSubscriptionAsync(subscription, Org, Actor);
