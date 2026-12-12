@@ -173,6 +173,9 @@ namespace LagoVista.UserAdmin.Auth.Tests
             {
                 OwnerOrganization = Org,
                 CreatedBy = creator,
+                CreationDate = UtcTimestamp.Now,
+                LastUpdatedBy = Actor,
+                LastUpdatedDate = UtcTimestamp.Now,
                 PaymentAccountId = "customer-original",
                 PaymentAccountType = "stripe",
                 PaymentTokenCustomerId = "payment-customer-original",
@@ -220,6 +223,10 @@ namespace LagoVista.UserAdmin.Auth.Tests
             var old = new Subscription
             {
                 OwnerOrganization = Org,
+                CreatedBy = Actor,
+                CreationDate = UtcTimestamp.Now,
+                LastUpdatedBy = Actor,
+                LastUpdatedDate = UtcTimestamp.Now,
                 PaymentAccountId = "customer-original",
                 PaymentTokenSecretId = "secret-original",
                 PaymentTokenStatus = Subscription.PaymentTokenStatus_OK,
