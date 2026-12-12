@@ -204,6 +204,14 @@ namespace LagoVista.UserAdmin.Auth.Tests
                 .Callback<Subscription, EntityHeader, EntityHeader>((value, org, user) => stored = value)
                 .Returns(Task.CompletedTask);
 
+            submitted.OwnerOrganization = old.OwnerOrganization;
+            submitted.CreatedBy = old.CreatedBy;
+            submitted.CreationDate = old.CreationDate;
+            submitted.LastUpdatedBy = Actor;
+            submitted.LastUpdatedDate = UtcTimestamp.Now;
+            var validation = LagoVista.Core.Validation.Validator.Validate(submitted, LagoVista.Core.Validation.Actions.Update);
+            Assert.That(validation.Successful, Is.True, validation.ErrorSummary?.Message);
+
             var result = await f.Create().UpdateSubscriptionAsync(submitted, Org, Actor);
 
             Assert.That(result.Successful, Is.True);
