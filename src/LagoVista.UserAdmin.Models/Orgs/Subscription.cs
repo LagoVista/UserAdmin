@@ -49,6 +49,7 @@ namespace LagoVista.UserAdmin.Models.Orgs
         public EntityHeader Customer { get; set; }
 
         [MapTo("SubscriptionLevelId")]
+        [ManualMapping("SubscriptionRepo resolves the persisted subscription level reference.")]
         public EntityHeader SubscriptionLevel { get; set; }
 
         public string PaymentTokenSecretId { get; set; }

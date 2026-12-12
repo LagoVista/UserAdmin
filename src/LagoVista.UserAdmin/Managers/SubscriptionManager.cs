@@ -252,6 +252,7 @@ namespace LagoVista.UserAdmin.Managers
             subscription.CreationDate = oldSubscription.CreationDate;
             subscription.LastUpdatedBy = user;
             subscription.LastUpdatedDate = UtcTimestamp.Now;
+            subscription.SubscriptionLevel = oldSubscription.SubscriptionLevel;
             subscription.PaymentAccountId = oldSubscription.PaymentAccountId;
             subscription.PaymentAccountType = oldSubscription.PaymentAccountType;
             subscription.PaymentTokenCustomerId = oldSubscription.PaymentTokenCustomerId;
