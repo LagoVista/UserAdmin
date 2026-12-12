@@ -619,7 +619,10 @@ namespace LagoVista.UserAdmin.Managers
 
         public async Task<ListResponse<Invitation>> GetActiveInvitationsForOrgAsync(ListRequest request, EntityHeader org, EntityHeader user)
         {
-            ValidateAuthParams(org, user);
+            if (EntityHeader.IsNullOrEmpty(org) || EntityHeader.IsNullOrEmpty(user) ||
+                !await OrganizationAdministration.IsAdministratorAsync(_orgUserRepo, await _appUserRepo.FindByIdAsync(user.Id), org, user))
+                throw new NotAuthorizedException("Organization administrator authorization required.");
+
 
             await AuthorizeOrgAccessAsync(user, org, typeof(Invitation), Actions.Read);
             return await _inviteUserRepo.GetActiveInvitationsForOrgAsync(org.Id, request);
@@ -627,9 +630,16 @@ namespace LagoVista.UserAdmin.Managers
 
         public async Task<InvokeResult> ResendInvitationAsync(String inviteId, EntityHeader org, EntityHeader user)
         {
-            ValidateAuthParams(org, user);
+            if (EntityHeader.IsNullOrEmpty(org) || EntityHeader.IsNullOrEmpty(user) ||
+                !await OrganizationAdministration.IsAdministratorAsync(_orgUserRepo, await _appUserRepo.FindByIdAsync(user.Id), org, user))
+                return InvokeResult.FromError("Organization administrator authorization required.");
+
 
             var invite = await _inviteUserRepo.GetInvitationAsync(inviteId);
+
+            if (invite == null || !String.Equals(invite.OrganizationId, org.Id, StringComparison.OrdinalIgnoreCase) ||
+                !String.Equals(invite.PartitionKey, org.Id, StringComparison.OrdinalIgnoreCase))
+                return InvokeResult.FromError("Invitation not found in the authorized organization.");
 
             await _authLogMgr.AddAsync(AuthLogTypes.ResendOrgInvitation, userId: user.Id, userName: user.Text, extras: $"Re-Send invite to org {invite.OrganizationName} to {invite.Email} by {user.Text}");
 
@@ -654,12 +664,15 @@ namespace LagoVista.UserAdmin.Managers
 
         public async Task<InvokeResult> RevokeInvitationAsync(String inviteId, EntityHeader org, EntityHeader user)
         {
-            ValidateAuthParams(org, user);
+            if (EntityHeader.IsNullOrEmpty(org) || EntityHeader.IsNullOrEmpty(user) ||
+                !await OrganizationAdministration.IsAdministratorAsync(_orgUserRepo, await _appUserRepo.FindByIdAsync(user.Id), org, user))
+                return InvokeResult.FromError("Organization administrator authorization required.");
+
 
             var invite = await _inviteUserRepo.GetInvitationAsync(inviteId);
-            if (invite != null)
+            if (invite != null && String.Equals(invite.OrganizationId, org.Id, StringComparison.OrdinalIgnoreCase) &&
+                String.Equals(invite.PartitionKey, org.Id, StringComparison.OrdinalIgnoreCase))
             {
-
                 await AuthorizeAsync(user, org, "revokeInvite", invite.RowKey);
                 invite.Status = Invitation.StatusTypes.Revoked;
                 await _inviteUserRepo.UpdateInvitationAsync(invite);
@@ -738,7 +751,10 @@ namespace LagoVista.UserAdmin.Managers
 
         public async Task<InvokeResult<Invitation>> InviteUserAsync(Models.DTOs.InviteUser inviteViewModel, EntityHeader org, EntityHeader user)
         {
-            ValidateAuthParams(org, user);
+            if (EntityHeader.IsNullOrEmpty(org) || EntityHeader.IsNullOrEmpty(user) ||
+                !await OrganizationAdministration.IsAdministratorAsync(_orgUserRepo, await _appUserRepo.FindByIdAsync(user.Id), org, user))
+                return InvokeResult<Invitation>.FromError("Organization administrator authorization required.");
+
 
             if (inviteViewModel == null)
             {
@@ -782,11 +798,9 @@ namespace LagoVista.UserAdmin.Managers
             }
 
             var existingInvite = await _inviteUserRepo.GetInviteByOrgIdAndEmailAsync(org.Id, inviteViewModel.Email);
-            if (existingInvite != null && existingInvite.Status != Invitation.StatusTypes.Accepted)
-            {
-                existingInvite.Status = Invitation.StatusTypes.Replaced;
-                await _inviteUserRepo.UpdateInvitationAsync(existingInvite);
-            }
+            if (existingInvite != null && (!String.Equals(existingInvite.OrganizationId, org.Id, StringComparison.OrdinalIgnoreCase) ||
+                !String.Equals(existingInvite.PartitionKey, org.Id, StringComparison.OrdinalIgnoreCase)))
+                return InvokeResult<Invitation>.FromError("Invitation not found in the authorized organization.");
 
             Organization organization;
 
@@ -822,6 +836,11 @@ namespace LagoVista.UserAdmin.Managers
             };
 
             await AuthorizeAsync(user, org, "InviteUser", inviteModel.RowKey);
+            if (existingInvite != null && existingInvite.Status != Invitation.StatusTypes.Accepted)
+            {
+                existingInvite.Status = Invitation.StatusTypes.Replaced;
+                await _inviteUserRepo.UpdateInvitationAsync(existingInvite);
+            }
             inviteModel.OrganizationName = organization.Name;
 
             await _inviteUserRepo.InsertInvitationAsync(inviteModel);

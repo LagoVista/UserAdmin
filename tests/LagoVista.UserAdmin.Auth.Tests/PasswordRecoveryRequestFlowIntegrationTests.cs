@@ -103,7 +103,7 @@ namespace LagoVista.UserAdmin.Auth.Tests
                 new Mock<ISecurity>(MockBehavior.Loose).Object,
                 log,
                 new Mock<IAdminLogger>(MockBehavior.Loose).Object,
-                appConfig.Object);
+                appConfig.Object, Mock.Of<LagoVista.UserAdmin.Interfaces.Repos.Orgs.IOrgUserRepo>());
 
             var recoveryHandler = new PasswordRecoveryRequestFlowHandler(manager);
             var passwordLoginHandler = new Mock<IPasswordLoginFlowHandler>(MockBehavior.Strict);

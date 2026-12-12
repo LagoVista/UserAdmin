@@ -91,7 +91,7 @@ namespace LagoVista.UserAdmin.Auth.Tests
             var userHeader = EntityHeader.Create(user.Id, "User");
 
             var lagoVistaIdentityUserManager = new LagoVistaIdentityUserManager(identityUserManager.Object, log, adminLogger.Object, appConfig.Object, dependencyManager.Object, security.Object);
-            var passwordManager = new PasswordManager(validators.Object, lagoVistaIdentityUserManager, emailSender.Object, passwordResetCodeRepo.Object, dependencyManager.Object, security.Object, log, adminLogger.Object, appConfig.Object);
+            var passwordManager = new PasswordManager(validators.Object, lagoVistaIdentityUserManager, emailSender.Object, passwordResetCodeRepo.Object, dependencyManager.Object, security.Object, log, adminLogger.Object, appConfig.Object, Mock.Of<LagoVista.UserAdmin.Interfaces.Repos.Orgs.IOrgUserRepo>());
             var passwordChangeHandler = new PasswordChangeFlowHandler(passwordManager);
             var passwordLoginHandler = new Mock<IPasswordLoginFlowHandler>(MockBehavior.Strict);
             var recoveryHandler = new Mock<IAuthenticationFlowHandler<PasswordRecoveryRequestFlowRequest>>(MockBehavior.Strict);

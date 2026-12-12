@@ -24,6 +24,7 @@ namespace LagoVista.UserAdmin.Managers
     public interface IAppUserManager
     {
         Task<AppUser> GetUserByIdAsync(String id, EntityHeader org, EntityHeader user);
+        Task<InvokeResult> AuthorizeOrganizationAdministratorAsync(EntityHeader org, EntityHeader actor);
         Task<InvokeResult> SetApprovedAsync(string userId, EntityHeader org, EntityHeader approvingUser);
 
         Task<AppUser> GetUserByUserNameAsync(string userName, EntityHeader org, EntityHeader user);

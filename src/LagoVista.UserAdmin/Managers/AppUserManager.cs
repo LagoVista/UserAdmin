@@ -698,32 +698,33 @@ namespace LagoVista.UserAdmin.Managers
             return InvokeResult.Success;
         }
 
+        public async Task<InvokeResult> AuthorizeOrganizationAdministratorAsync(EntityHeader org, EntityHeader actor)
+        {
+            if (EntityHeader.IsNullOrEmpty(org) || EntityHeader.IsNullOrEmpty(actor) ||
+                !await OrganizationAdministration.IsAdministratorAsync(_orgUserRepo, await _appUserRepo.FindByIdAsync(actor.Id), org, actor))
+                return InvokeResult.FromError("Organization administrator authorization required.");
+
+            return InvokeResult.Success;
+        }
+
         public async Task<InvokeResult> SetApprovedAsync(string userId, EntityHeader org, EntityHeader approvingUser)
         {
-            await AuthorizeAsync(approvingUser, org, "SetApporvedStatus", userId);
+            if (EntityHeader.IsNullOrEmpty(org) || EntityHeader.IsNullOrEmpty(approvingUser))
+                return InvokeResult.FromError("Organization administrator authorization required.");
 
-            var appUser = await GetUserByIdAsync(approvingUser.Id, org, approvingUser);
-            if (appUser == null)
-            {
-                return InvokeResult.FromError($"Could not find approving user with id: {approvingUser.Id}.");
-            }
-
-            if (appUser.CurrentOrganization.Id != org.Id)
-            {
-                return InvokeResult.FromError("Org Mismatch on current user.");
-            }
-
-            if (!appUser.IsOrgAdmin)
-            {
-                return InvokeResult.FromError("Must be an org admin to automically approve a user.");
-            }
+            var appUser = await _appUserRepo.FindByIdAsync(approvingUser.Id);
+            if (!await OrganizationAdministration.IsAdministratorAsync(_orgUserRepo, appUser, org, approvingUser) ||
+                !await OrganizationAdministration.IsMemberAsync(_orgUserRepo, org, userId))
+                return InvokeResult.FromError("Organization administrator authorization required.");
 
 
 
             var user = await _appUserRepo.FindByIdAsync(userId);
+            if (user == null || user.IsSystemAdmin || user.IsAccountDisabled)
+                return InvokeResult.FromError("Target account cannot be approved by organization administration.");
+            await AuthorizeAsync(approvingUser, org, "SetApporvedStatus", userId);
             user.EmailConfirmed = true;
             user.PhoneNumberConfirmed = true;
-            user.IsAccountDisabled = false;
 
             var fullOrg = await _orgManager.GetOrganizationAsync(org.Id, org, approvingUser);
 
@@ -739,25 +740,18 @@ namespace LagoVista.UserAdmin.Managers
 
         public async Task<InvokeResult> DisableAccountAsync(string userId, EntityHeader org, EntityHeader adminUser)
         {
-            await AuthorizeAsync(adminUser, org, "DisabledUser", userId);
+            if (EntityHeader.IsNullOrEmpty(org) || EntityHeader.IsNullOrEmpty(adminUser))
+                return InvokeResult.FromError("Organization administrator authorization required.");
 
-            var appUser = await GetUserByIdAsync(adminUser.Id, org, adminUser);
-            if (appUser == null)
-            {
-                return InvokeResult.FromError($"Could not find admin user with id: {adminUser.Id}.");
-            }
-
-            if (appUser.CurrentOrganization.Id != org.Id)
-            {
-                return InvokeResult.FromError("Org Mismatch on current user.");
-            }
-
-            if (!appUser.IsOrgAdmin)
-            {
-                return InvokeResult.FromError("Must be an org admin to disable a user.");
-            }
+            var appUser = await _appUserRepo.FindByIdAsync(adminUser.Id);
+            if (!await OrganizationAdministration.IsAdministratorAsync(_orgUserRepo, appUser, org, adminUser) ||
+                !await OrganizationAdministration.IsMemberAsync(_orgUserRepo, org, userId))
+                return InvokeResult.FromError("Organization administrator authorization required.");
 
             var user = await _appUserRepo.FindByIdAsync(userId);
+            if (user == null || user.IsSystemAdmin)
+                return InvokeResult.FromError("Target account cannot be disabled by organization administration.");
+            await AuthorizeAsync(adminUser, org, "DisabledUser", userId);
             user.IsAccountDisabled = true;
             await _appUserRepo.UpdateAsync(user);
             await LogEntityActionAsync(userId, typeof(AppUser).Name, "Disabe User Account", org, adminUser);

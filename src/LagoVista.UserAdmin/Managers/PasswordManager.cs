@@ -19,6 +19,7 @@ using LagoVista.UserAdmin.Models.Users;
 using LagoVista.UserAdmin.Models.Resources;
 using LagoVista.UserAdmin.Models.Security;
 using LagoVista.UserAdmin.Interfaces.Repos.Security;
+using LagoVista.UserAdmin.Interfaces.Repos.Orgs;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -34,11 +35,14 @@ namespace LagoVista.UserAdmin.Managers
         private readonly IAuthenticationLogManager _authLogMgr;
         private readonly IPasswordResetCodeRepo _passwordResetCodeRepo;
 
+        private readonly IOrgUserRepo _orgUserRepo;
+
         public const string ACTION_RESET_PASSWORD = "/auth/resetpassword";
 
 
-        public PasswordManager(IAuthRequestValidators authRequestValidators, IUserManager userManager, IEmailSender emailSender, IPasswordResetCodeRepo passwordResetCodeRepo, IDependencyManager depManager, ISecurity security, IAuthenticationLogManager authLogMgr, IAdminLogger logger, IAppConfig appConfig) : base(logger, appConfig, depManager, security)
+        public PasswordManager(IAuthRequestValidators authRequestValidators, IUserManager userManager, IEmailSender emailSender, IPasswordResetCodeRepo passwordResetCodeRepo, IDependencyManager depManager, ISecurity security, IAuthenticationLogManager authLogMgr, IAdminLogger logger, IAppConfig appConfig, IOrgUserRepo orgUserRepo) : base(logger, appConfig, depManager, security)
         {
+            _orgUserRepo = orgUserRepo ?? throw new ArgumentNullException(nameof(orgUserRepo));
             _adminLogger = logger;
             _emailSender = emailSender;
             _appConfig = appConfig;
@@ -183,7 +187,13 @@ namespace LagoVista.UserAdmin.Managers
 
         public async Task<InvokeResult> SetUserPasswordAsync(ChangePassword changeRequest, EntityHeader org, EntityHeader user)
         {
-            AssertRole(CoreSecurityRoles.OrgAdmin);
+            if (changeRequest == null || EntityHeader.IsNullOrEmpty(org) || EntityHeader.IsNullOrEmpty(user))
+                return InvokeResult.FromError("Organization administrator authorization required.");
+
+            var actor = await _userManager.FindByIdAsync(user.Id);
+            if (!await OrganizationAdministration.IsAdministratorAsync(_orgUserRepo, actor, org, user) ||
+                !await OrganizationAdministration.IsMemberAsync(_orgUserRepo, org, changeRequest.UserId))
+                return InvokeResult.FromError("Organization administrator authorization required.");
 
             var appUser = await _userManager.FindByIdAsync(changeRequest.UserId);
             if (appUser == null)
@@ -191,6 +201,9 @@ namespace LagoVista.UserAdmin.Managers
                 _adminLogger.AddError(this.Tag(), "CouldNotFindUser", new System.Collections.Generic.KeyValuePair<string, string>("id", changeRequest.UserId));
                 return InvokeResult.FromErrors(new ErrorMessage(UserAdminResources.Err_PwdChange_CouldNotFindUser));
             }
+
+            if (appUser.IsSystemAdmin)
+                return InvokeResult.FromError("System administrator accounts require the authorized system administration recovery process.");
 
             var tokenCode = await _userManager.GeneratePasswordResetTokenAsync(appUser);
             var resetStatus = await _userManager.ResetPasswordAsync(appUser, tokenCode, changeRequest.NewPassword);
