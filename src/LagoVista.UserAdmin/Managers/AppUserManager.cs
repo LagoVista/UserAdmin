@@ -727,6 +727,7 @@ namespace LagoVista.UserAdmin.Managers
             await AuthorizeAsync(approvingUser, org, "SetApporvedStatus", userId);
             user.EmailConfirmed = true;
             user.PhoneNumberConfirmed = true;
+            user.IsAccountDisabled = false;
 
             var fullOrg = await _orgManager.GetOrganizationAsync(org.Id, org, approvingUser);
 
