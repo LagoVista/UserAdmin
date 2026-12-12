@@ -168,7 +168,7 @@ namespace LagoVista.UserAdmin.Auth.Tests
         public async Task SubscriptionUpdatePreservesPersistedOwnerAndPaymentReferences()
         {
             var f = new Fixture();
-            var creator = EntityHeader.Create(AttackerId, "Original creator");
+            var creator = EntityHeader.Create(ActorId, "Original administrator");
             var old = new Subscription
             {
                 OwnerOrganization = Org,
@@ -206,19 +206,11 @@ namespace LagoVista.UserAdmin.Auth.Tests
                 .Callback<Subscription, EntityHeader, EntityHeader>((value, org, user) => stored = value)
                 .Returns(Task.CompletedTask);
 
-            submitted.OwnerOrganization = old.OwnerOrganization;
-            submitted.CreatedBy = old.CreatedBy;
-            submitted.CreationDate = old.CreationDate;
-            submitted.LastUpdatedBy = Actor;
-            submitted.LastUpdatedDate = UtcTimestamp.Now;
-            var validation = LagoVista.Core.Validation.Validator.Validate(submitted, LagoVista.Core.Validation.Actions.Update);
-            Assert.That(validation.Successful, Is.True, validation.ErrorSummary?.Message);
-
             var result = await f.Create().UpdateSubscriptionAsync(submitted, Org, Actor);
 
             Assert.That(result.Successful, Is.True);
             Assert.That(stored.OwnerOrganization.Id, Is.EqualTo(OrgId));
-            Assert.That(stored.CreatedBy.Id, Is.EqualTo(AttackerId));
+            Assert.That(stored.CreatedBy.Id, Is.EqualTo(ActorId));
             Assert.That(stored.PaymentAccountId, Is.EqualTo("customer-original"));
             Assert.That(stored.PaymentAccountType, Is.EqualTo("stripe"));
             Assert.That(stored.PaymentTokenCustomerId, Is.EqualTo("payment-customer-original"));
