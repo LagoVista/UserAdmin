@@ -300,6 +300,7 @@ namespace LagoVista.UserAdmin.Managers
                 newOrg.OwnerOrganization = newOrg.ToEntityHeader();
             }
 
+            newOrg.ExternalIntelligenceMcpCredentialSecretId = null;
             ValidationCheck(newOrg, Core.Validation.Actions.Create);
 
             newOrg.IsForProductLine = false;
@@ -446,6 +447,82 @@ namespace LagoVista.UserAdmin.Managers
             return _orgUserRepo.IsAppBuilderAsync(orgId, userId);
         }
 
+        // Only these settings operations can change the dedicated credential reference.
+        private async Task<Organization> RequireExternalIntelligenceSettingsAdminAsync(EntityHeader org, EntityHeader user)
+        {
+            if (EntityHeader.IsNullOrEmpty(org) || EntityHeader.IsNullOrEmpty(user) ||
+                !await _orgUserRepo.IsUserOrgAdminAsync(org.Id, user.Id))
+                throw new UnauthorizedAccessException("Organization administrator privileges are required.");
+
+            var organization = await _organizationRepo.GetOrganizationAsync(org.Id);
+            if (organization == null || organization.Id != org.Id)
+                throw new UnauthorizedAccessException("Organization not found.");
+            return organization;
+        }
+
+        private static ExternalIntelligenceCredentialSettings CredentialSettings(Organization organization) =>
+            new ExternalIntelligenceCredentialSettings
+            {
+                Namespace = organization.Namespace.Value,
+                CredentialConfigured = !String.IsNullOrWhiteSpace(organization.ExternalIntelligenceMcpCredentialSecretId)
+            };
+
+        public async Task<InvokeResult<ExternalIntelligenceCredentialSettings>> GetExternalIntelligenceCredentialSettingsAsync(
+            EntityHeader org, EntityHeader user)
+        {
+            var organization = await RequireExternalIntelligenceSettingsAdminAsync(org, user);
+            return InvokeResult<ExternalIntelligenceCredentialSettings>.Create(CredentialSettings(organization));
+        }
+
+        public async Task<InvokeResult<ExternalIntelligenceCredentialSettings>> SetExternalIntelligenceCredentialAsync(
+            string credential, EntityHeader org, EntityHeader user)
+        {
+            var organization = await RequireExternalIntelligenceSettingsAdminAsync(org, user);
+            if (String.IsNullOrWhiteSpace(credential) || credential.Length < 32 || credential.Length > 512 ||
+                credential.Any(c => Char.IsWhiteSpace(c) || Char.IsControl(c) || c == ':'))
+                return InvokeResult<ExternalIntelligenceCredentialSettings>.FromError("Provide a strong API credential of 32 to 512 characters without whitespace or colons.");
+
+            var owner = organization.ToEntityHeader();
+            var previous = organization.ExternalIntelligenceMcpCredentialSecretId;
+            var stored = await _securestorage.AddSecretAsync(owner, credential);
+            if (!stored.Successful || String.IsNullOrWhiteSpace(stored.Result))
+                return InvokeResult<ExternalIntelligenceCredentialSettings>.FromError("Could not store the credential.");
+
+            organization.ExternalIntelligenceMcpCredentialSecretId = stored.Result;
+            organization.LastUpdatedBy = user;
+            organization.LastUpdatedDate = DateTime.UtcNow.ToJSONString();
+            // Keep the previous secret until the new reference is persisted. If persistence
+            // throws, do not delete either secret: the write outcome may be uncertain.
+            await _organizationRepo.UpdateOrganizationAsync(organization);
+
+            if (!String.IsNullOrWhiteSpace(previous) && previous != stored.Result)
+            {
+                var removed = await _securestorage.RemoveSecretAsync(owner, previous);
+                if (!removed.Successful)
+                    return InvokeResult<ExternalIntelligenceCredentialSettings>.FromError("Credential replaced, but previous secret cleanup failed. Refresh settings.");
+            }
+            return InvokeResult<ExternalIntelligenceCredentialSettings>.Create(CredentialSettings(organization));
+        }
+
+        public async Task<InvokeResult<ExternalIntelligenceCredentialSettings>> RevokeExternalIntelligenceCredentialAsync(
+            EntityHeader org, EntityHeader user)
+        {
+            var organization = await RequireExternalIntelligenceSettingsAdminAsync(org, user);
+            var previous = organization.ExternalIntelligenceMcpCredentialSecretId;
+            if (String.IsNullOrWhiteSpace(previous))
+                return InvokeResult<ExternalIntelligenceCredentialSettings>.Create(CredentialSettings(organization));
+
+            // Revoke the authoritative reference before attempting secret cleanup.
+            organization.ExternalIntelligenceMcpCredentialSecretId = null;
+            organization.LastUpdatedBy = user;
+            organization.LastUpdatedDate = DateTime.UtcNow.ToJSONString();
+            await _organizationRepo.UpdateOrganizationAsync(organization);
+            var removed = await _securestorage.RemoveSecretAsync(organization.ToEntityHeader(), previous);
+            if (!removed.Successful)
+                return InvokeResult<ExternalIntelligenceCredentialSettings>.FromError("Credential revoked, but secret cleanup failed. Refresh settings.");
+            return InvokeResult<ExternalIntelligenceCredentialSettings>.Create(CredentialSettings(organization));
+        }
+
         public async Task<InvokeResult> UpdateOrganizationAsync(Organization org, EntityHeader userOrg, EntityHeader user)
         {
             ValidationCheck(org, Core.Validation.Actions.Update);
@@ -453,6 +530,7 @@ namespace LagoVista.UserAdmin.Managers
             var existingOrg = await _organizationRepo.GetOrganizationAsync(org.Id);
             if (existingOrg.IsForProductLine != org.IsForProductLine)
                 throw new UnauthorizedAccessException("Attempt to set IsForProductLine in update method, should do in SetIsForProductLine method.");
+            org.ExternalIntelligenceMcpCredentialSecretId = existingOrg.ExternalIntelligenceMcpCredentialSecretId;
 
             if(!String.IsNullOrEmpty(org.VimeoAccessTokenSecret))
             {
@@ -1556,6 +1634,7 @@ namespace LagoVista.UserAdmin.Managers
             if (EntityHeader.IsNullOrEmpty(org.Owner))
                 org.Owner = org.CreatedBy;
 
+            org.ExternalIntelligenceMcpCredentialSecretId = (await _organizationRepo.GetOrganizationAsync(org.Id)).ExternalIntelligenceMcpCredentialSecretId;
             await _authLogMgr.AddAsync(AuthLogTypes.SysAdminUpdateOrg, user, extras: $"Update Org: ${org.Name} - ${org.Id}");
             await _organizationRepo.UpdateOrganizationAsync(org);
             return InvokeResult.Success;

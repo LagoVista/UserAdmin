@@ -28,6 +28,9 @@ namespace LagoVista.UserAdmin.Interfaces.Managers
        
         Task<InvokeResult> CreateOrganizationAsync(Organization newOrg, EntityHeader userOrg, EntityHeader user);
         Task<InvokeResult<Organization>> CreateProvisionalOrganizationAsync(AppUser appUser, string organizationId);
+        Task<InvokeResult<ExternalIntelligenceCredentialSettings>> GetExternalIntelligenceCredentialSettingsAsync(EntityHeader org, EntityHeader user);
+        Task<InvokeResult<ExternalIntelligenceCredentialSettings>> SetExternalIntelligenceCredentialAsync(string credential, EntityHeader org, EntityHeader user);
+        Task<InvokeResult<ExternalIntelligenceCredentialSettings>> RevokeExternalIntelligenceCredentialAsync(EntityHeader org, EntityHeader user);
         Task<InvokeResult> UpdateOrganizationAsync(Organization org, EntityHeader userOrg, EntityHeader user);
 
         Task<Organization> GetOrganizationAsync(string ogId, EntityHeader org, EntityHeader user);

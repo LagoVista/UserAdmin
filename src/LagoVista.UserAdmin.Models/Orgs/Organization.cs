@@ -306,6 +306,9 @@ namespace LagoVista.UserAdmin.Models.Orgs
         [FormField(LabelResource: UserAdminResources.Names.Organization_VimeoAccessTokenSecretId, HelpResource: UserAdminResources.Names.Organization_VimeoAccessTokenSecretId_Help, FieldType: FieldTypes.Secret, SecureIdFieldName: "VimeoAccessTokenSecretId", IsRequired: false, ResourceType: typeof(UserAdminResources))]
         public string VimeoAccessTokenSecret { get; set; }
 
+        // Server-managed reference only; the credential value is never part of the organization model.
+        public string ExternalIntelligenceMcpCredentialSecretId { get; set; }
+
         public string VimeoAccessTokenSecretId { get; set; }
 
 
@@ -453,6 +456,12 @@ namespace LagoVista.UserAdmin.Models.Orgs
         {
             return CreateSummary();
         }
+    }
+
+    public class ExternalIntelligenceCredentialSettings
+    {
+        public string Namespace { get; set; }
+        public bool CredentialConfigured { get; set; }
     }
 
     [EntityDescription(Domains.OrganizationDomain, UserAdminResources.Names.Organizations_Title, UserAdminResources.Names.Organization_Help,
