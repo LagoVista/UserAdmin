@@ -76,7 +76,7 @@ namespace LagoVista.UserAdmin.Repos.Relational
                     .Include(usr => usr.Customer)
                     .SingleOrDefaultAsync(usr => usr.Id == id.DbId);
 
-                return await MapSubscriptionAsync(ctx, dto, org, user);
+                return dto == null ? null : await _autoMapper.CreateAsync<SubscriptionDTO, Subscription>(dto, org, user);
             });
         }
 
@@ -122,20 +122,8 @@ namespace LagoVista.UserAdmin.Repos.Relational
                     .Include(usr => usr.Customer)
                     .SingleOrDefaultAsync(usr => usr.OrganizationId == orgId && usr.Key == SubscriptionDTO.SubscriptionKey_Trial);
 
-                return await MapSubscriptionAsync(ctx, dto, org, user);
+                return dto == null ? null : await _autoMapper.CreateAsync<SubscriptionDTO, Subscription>(dto, org, user);
             });
-        }
-
-        private async Task<Subscription> MapSubscriptionAsync(BillingDataContext ctx, SubscriptionDTO dto, EntityHeader org, EntityHeader user)
-        {
-            if (dto == null) return null;
-            var subscription = await _autoMapper.CreateAsync<SubscriptionDTO, Subscription>(dto, org, user);
-            if (dto.SubscriptionLevelId is Guid levelId && levelId != Guid.Empty)
-            {
-                var level = await ctx.SubscriptionLevels.ReadonlyQuery().SingleOrDefaultAsync(item => item.Id == levelId);
-                subscription.SubscriptionLevel = EntityHeader.Create(levelId.ToString(), level?.Name ?? levelId.ToString());
-            }
-            return subscription;
         }
 
         public Task UpdateSubscriptionAsync(Subscription subscription, EntityHeader org, EntityHeader user)
