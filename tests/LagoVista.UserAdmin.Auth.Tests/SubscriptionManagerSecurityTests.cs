@@ -179,7 +179,8 @@ namespace LagoVista.UserAdmin.Auth.Tests
                 PaymentTokenSecretId = "secret-original",
                 PaymentTokenStatus = Subscription.PaymentTokenStatus_OK,
                 Status = Subscription.Status_OK,
-                IsActive = true
+                IsActive = true,
+                ActiveDate = CalendarDate.Today()
             };
             var submitted = new Subscription
             {
