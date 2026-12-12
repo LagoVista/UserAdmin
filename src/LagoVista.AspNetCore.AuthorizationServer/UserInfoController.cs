@@ -39,7 +39,7 @@ namespace LagoVista.AspNetCore.AuthorizationServer
             if (includeEmail)
                 response[Claims.Email] = User.GetClaim(Claims.Email);
 
-            var isSystemAdmin = User.GetClaim(ClaimsFactory.IsSystemAdmin);
+            var isSystemAdmin = OidcClaimProjection.ProjectPrivilege(User, ClaimsFactory.IsSystemAdmin);
             if (!String.IsNullOrWhiteSpace(isSystemAdmin))
                 response[ClaimsFactory.IsSystemAdmin] = isSystemAdmin;
 

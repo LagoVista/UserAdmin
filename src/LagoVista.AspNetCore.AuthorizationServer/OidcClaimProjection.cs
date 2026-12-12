@@ -41,11 +41,11 @@ namespace LagoVista.AspNetCore.AuthorizationServer
             if (String.IsNullOrWhiteSpace(displayName))
                 displayName = preferredUsername ?? email ?? subject;
 
-            var isSystemAdmin = Normalize(principal.FindFirstValue(ClaimsFactory.IsSystemAdmin));
+            var isSystemAdmin = ProjectPrivilege(principal, ClaimsFactory.IsSystemAdmin);
             var currentOrgId = Normalize(principal.FindFirstValue(ClaimsFactory.CurrentOrgId));
             var currentOrgName = Normalize(principal.FindFirstValue(ClaimsFactory.CurrentOrgName));
             var currentOrgNamespace = Normalize(principal.FindFirstValue(ClaimsFactory.CurrentOrgNamespace));
-            var isAppBuilder = Normalize(principal.FindFirstValue(ClaimsFactory.IsAppBuilder));
+            var isAppBuilder = ProjectPrivilege(principal, ClaimsFactory.IsAppBuilder);
             var emailVerified = Normalize(principal.FindFirstValue(ClaimsFactory.EmailVerified));
 
             return new OidcClaimProjection
@@ -63,6 +63,17 @@ namespace LagoVista.AspNetCore.AuthorizationServer
                 IsAppBuilder = isAppBuilder,
                 EmailVerified = emailVerified,
             };
+        }
+
+        // Preserve absent and false-valued wire claims for existing clients, but
+        // never collapse ambiguous or restricted privilege claims into a grant.
+        internal static string ProjectPrivilege(ClaimsPrincipal principal, string claimType)
+        {
+            if (!principal.FindAll(claimType).Any())
+                return null;
+
+            return ClaimsFactory.HasPrivilegeClaim(principal, claimType)
+                ? Boolean.TrueString : Boolean.FalseString;
         }
 
         private static string Normalize(string value)

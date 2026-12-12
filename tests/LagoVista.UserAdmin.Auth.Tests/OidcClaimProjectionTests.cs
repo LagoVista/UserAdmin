@@ -74,6 +74,42 @@ namespace LagoVista.UserAdmin.Auth.Tests
             Assert.That(projection.CurrentOrgName, Is.Null);
         }
 
+        [TestCase("missing", null)]
+        [TestCase("false", "False")]
+        [TestCase("malformed", "False")]
+        [TestCase("conflicting", "False")]
+        [TestCase("duplicate", "False")]
+        [TestCase("visitor", "False")]
+        [TestCase("provisional", "False")]
+        [TestCase("anonymous", "False")]
+        [TestCase("device", "False")]
+        [TestCase("unauthenticated", "False")]
+        [TestCase("true", "True")]
+        public void PrivilegeProjectionCannotTurnAmbiguityIntoAGrant(string scenario, string expected)
+        {
+            var identity = new ClaimsIdentity(scenario == "unauthenticated" ? null : "test");
+            identity.AddClaim(new Claim(ClaimTypes.NameIdentifier, "USER123"));
+            foreach (var type in new[] { ClaimsFactory.IsSystemAdmin, ClaimsFactory.IsAppBuilder })
+            {
+                if (scenario != "missing")
+                    identity.AddClaim(new Claim(type, scenario == "false" ? "False" : scenario == "malformed" ? "invalid" : "True"));
+                if (scenario == "conflicting") identity.AddClaim(new Claim(type, "False"));
+                if (scenario == "duplicate") identity.AddClaim(new Claim(type, "True"));
+            }
+
+            if (scenario == "visitor") identity.AddClaim(new Claim(ClaimsFactory.IdentityStage, ClaimsFactory.VisitorIdentityStage));
+            if (scenario == "provisional") identity.AddClaim(new Claim(ClaimsFactory.IdentityStage, ClaimsFactory.ProvisionalIdentityStage));
+            if (scenario == "anonymous") identity.AddClaim(new Claim(ClaimsFactory.Anonymous, "True"));
+            if (scenario == "device") identity.AddClaim(new Claim(ClaimsFactory.IsUserDevice, "True"));
+
+            var projected = OidcClaimProjection.FromPrincipal(new ClaimsPrincipal(identity));
+            Assert.That(projected.IsSystemAdmin, Is.EqualTo(expected));
+            Assert.That(projected.IsAppBuilder, Is.EqualTo(expected));
+            var teamRole = OidcTeamRoleProjection.GetTeamRole(
+                new[] { AuthorizationServerConstants.ScopeTeamRole }, projected.IsSystemAdmin);
+            Assert.That(teamRole, Is.EqualTo(expected == "True" ? AuthorizationServerConstants.TeamRoleOwner : null));
+        }
+
         [Test]
         public void GetTeamRole_SystemAdminWithTeamRoleScope_ReturnsOwner()
         {
