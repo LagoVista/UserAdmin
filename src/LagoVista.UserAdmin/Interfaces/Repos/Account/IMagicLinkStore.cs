@@ -17,6 +17,11 @@ namespace LagoVista.UserAdmin.Interfaces.REpos.Account
         /// </summary>
         Task<InvokeResult> CreateAsync(MagicLinkAttempt attempt);
 
+        // DEV test transport only. The caller enforces the environment and the synthetic
+        // account marker. Retain only until the real link's ordinary expiration.
+        Task<InvokeResult> CaptureDevWelcomeAsync(DevCustomerWelcomeCapture capture);
+        Task<DevCustomerWelcomeCapture> TakeDevWelcomeAsync(string appUserId);
+
         /// <summary>
         /// Loads an attempt by hashed magic-link code.
         /// Implementations MAY omit returning consumed/expired records if desired, but must do so consistently.
@@ -57,6 +62,16 @@ namespace LagoVista.UserAdmin.Interfaces.REpos.Account
         /// Optional cleanup hook. Cache implementations may no-op; DB implementations can prune old rows.
         /// </summary>
         Task<InvokeResult<int>> DeleteExpiredAsync(DateTime olderThanUtc);
+    }
+
+    public sealed class DevCustomerWelcomeCapture
+    {
+        public string AppUserId { get; set; }
+        public string AttemptId { get; set; }
+        public string Subject { get; set; }
+        public string HtmlBody { get; set; }
+        public string WelcomeUrl { get; set; }
+        public DateTime ExpiresAtUtc { get; set; }
     }
 
     public class MagicLinkConsumeResult

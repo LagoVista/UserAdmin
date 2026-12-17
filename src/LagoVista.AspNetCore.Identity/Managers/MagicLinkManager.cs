@@ -97,6 +97,12 @@ namespace LagoVista.UserAdmin.Managers
             var user = await _userManager.FindByIdAsync(appUserId);
             if (!IsRegisteredCustomer(user)) return InvokeResult.FromError("invalid_customer");
 
+            var devTest = user.AppTrexRegistrationConsent?.MatchesDevTestEmail(user.Email) == true;
+            if ((devTest || AppTrexRegistrationConsent.IsReservedDevEmail(user.Email) ||
+                !String.IsNullOrWhiteSpace(user.AppTrexRegistrationConsent?.DevTestRunId)) &&
+                (!devTest || _appConfig.Environment != Environments.Development))
+                return InvokeResult.FromError("invalid_dev_test_customer");
+
             var rawCode = GenerateCode();
             var attempt = new MagicLinkAttempt
             {
@@ -118,9 +124,23 @@ namespace LagoVista.UserAdmin.Managers
             var sender = System.Net.WebUtility.HtmlEncode(String.IsNullOrWhiteSpace(referringTrexel) ? "Your AppTrex team" : referringTrexel);
             var specialist = System.Net.WebUtility.HtmlEncode(String.IsNullOrWhiteSpace(activeTrexel) ? "your AppTrex team" : activeTrexel);
             var userName = System.Net.WebUtility.HtmlEncode(user.FirstName ?? "there");
-            var link = System.Net.WebUtility.HtmlEncode(GetWebURI().TrimEnd('/') + "/api/auth/customer-welcome?code=" + Uri.EscapeDataString(rawCode));
+            var welcomeUrl = GetWebURI().TrimEnd('/') + "/api/auth/customer-welcome?code=" + Uri.EscapeDataString(rawCode);
+            var link = System.Net.WebUtility.HtmlEncode(welcomeUrl);
             var body = $"<div><h1>Welcome to AppTrex!</h1><p>Hi {userName},</p><p>{sender} has finished getting your account ready, and {specialist} is waiting to pick up your conversation and get some real work done.</p><p><a href=\"{link}\">Start your journey with {specialist}</a></p><p>Your link expires in {(int)MagicLinkTtl.TotalMinutes} minutes and can only be used once.</p></div>";
-            var result = await _emailSender.SendInBackgroundAsync(user.Email, "Welcome to AppTrex — your team is ready", body, _appConfig.SystemOwnerOrg, ToEntityHeader(user));
+            const string subject = "Welcome to AppTrex — your team is ready";
+            if (devTest)
+            {
+                // Same purpose, attempt, body and expiry as real registration. Only
+                // transport differs; no email is sent and the visitor never receives the code.
+                var capture = await _store.CaptureDevWelcomeAsync(new DevCustomerWelcomeCapture
+                {
+                    AppUserId = user.Id, AttemptId = attempt.Id, Subject = subject,
+                    HtmlBody = body, WelcomeUrl = welcomeUrl, ExpiresAtUtc = attempt.ExpiresAtUtc
+                });
+                if (!capture.Successful) await _store.DeleteAsync(attempt.Id);
+                return capture;
+            }
+            var result = await _emailSender.SendInBackgroundAsync(user.Email, subject, body, _appConfig.SystemOwnerOrg, ToEntityHeader(user));
             if (!result.Successful)
             {
                 await _store.DeleteAsync(attempt.Id);

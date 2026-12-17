@@ -491,6 +491,16 @@ namespace LagoVista.UserAdmin.Managers
                 if (newUser.Source != UserCreationSource.UserSelfRegistration || newUser.LoginType != LoginTypes.AppUser ||
                     newUser.ClientType != "WEBAPP" || !String.IsNullOrWhiteSpace(newUser.OrgId) || !String.IsNullOrWhiteSpace(newUser.InviteId))
                     return Task.FromResult(InvokeResult<CreateUserResponse>.FromError("AppTrex welcome requires direct registered web account creation."));
+                // No public request flag can designate a synthetic account. The reserved
+                // address is accepted only in DEV, and the server stamps the run identity.
+                consent.DevTestRunId = null;
+                if (AppTrexRegistrationConsent.IsReservedDevEmail(newUser.Email))
+                {
+                    if (_appConfig.Environment != Environments.Development ||
+                        !AppTrexRegistrationConsent.TryGetDevTestRunId(newUser.Email, out var runId))
+                        return Task.FromResult(InvokeResult<CreateUserResponse>.FromError("This reserved commissioning email is available only for DEV test registration."));
+                    consent.DevTestRunId = runId;
+                }
                 return CreateUserCoreAsync(newUser, false, null, null, consent);
             }
 

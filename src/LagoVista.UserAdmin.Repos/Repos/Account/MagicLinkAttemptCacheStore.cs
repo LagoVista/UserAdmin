@@ -24,6 +24,7 @@ namespace LagoVista.UserAdmin.Repos.Account
         private const string AttemptPrefix = "magic:attempt:";
         private const string CodeIndexPrefix = "magic:code:";
         private const string ExchangeIndexPrefix = "magic:exchange:";
+        private const string DevWelcomePrefix = "magic:dev-customer-welcome:";
 
         // Retention after consume for troubleshooting/auditing.
         // Keep modest so cache doesn't become a landfill.
@@ -60,6 +61,24 @@ namespace LagoVista.UserAdmin.Repos.Account
             await _cache.AddAsync(codeKey, index, ttl);
 
             return InvokeResult.Success;
+        }
+
+        public async Task<InvokeResult> CaptureDevWelcomeAsync(DevCustomerWelcomeCapture capture)
+        {
+            if (capture == null || String.IsNullOrWhiteSpace(capture.AppUserId))
+                return InvokeResult.FromError("missing_test_customer");
+            var ttl = capture.ExpiresAtUtc - DateTime.UtcNow;
+            if (ttl <= TimeSpan.Zero) return InvokeResult.FromError("expired");
+            await _cache.AddAsync(DevWelcomePrefix + capture.AppUserId, capture, ttl);
+            return InvokeResult.Success;
+        }
+
+        public async Task<DevCustomerWelcomeCapture> TakeDevWelcomeAsync(string appUserId)
+        {
+            if (String.IsNullOrWhiteSpace(appUserId)) return null;
+            var capture = await _cache.GetAndDeleteAsync<DevCustomerWelcomeCapture>(DevWelcomePrefix + appUserId);
+            return capture != null && capture.AppUserId == appUserId && capture.ExpiresAtUtc > DateTime.UtcNow
+                ? capture : null;
         }
 
         public async Task<MagicLinkAttempt> GetByCodeHashAsync(string codeHash)
