@@ -248,7 +248,8 @@ namespace LagoVista.UserAdmin.Managers
 
             await AuthorizeAsync(user, org, "DeleteAllSubscriptions", fullOrg);
 
-            await _subscriptionRepo.DeleteSubscriptionsForOrgAsync(org, user);
+            // The caller's organization is the authorization context, not the deletion target.
+            await _subscriptionRepo.DeleteSubscriptionsForOrgAsync(fullOrg.ToEntityHeader(), user);
 
             return InvokeResult.Success;
         }
