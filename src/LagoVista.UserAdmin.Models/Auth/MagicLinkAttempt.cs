@@ -25,6 +25,7 @@ namespace LagoVista.UserAdmin.Models.Auth
         public const string Channel_Mobile = "mobile";
 
         public const string Purpose_SignIn = "signin";
+        public const string Purpose_CustomerWelcome = "customer-welcome";
 
         /// <summary>
         /// Primary identifier for the attempt record.
@@ -47,7 +48,7 @@ namespace LagoVista.UserAdmin.Models.Auth
         public string Channel { get; set; }
 
         /// <summary>
-        /// Fixed as SignIn for SEC-000005 (string constant for stability).
+        /// Sign-in or server-issued customer welcome (string constants for stability).
         /// </summary>
         public string Purpose { get; set; }
 

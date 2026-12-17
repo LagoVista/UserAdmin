@@ -334,6 +334,8 @@ namespace LagoVista.UserAdmin.Models.Users
         public bool PhoneNumberConfirmed { get; set; }
         public bool PhoneNumberConfirmedForBilling { get; set; }
 
+        public AppTrexRegistrationConsent AppTrexRegistrationConsent { get; set; }
+
         public bool TermsAndConditionsAccepted { get; set; }
         public string TermsAndConditionsAcceptedIPAddress { get; set; }
         public string TermsAndConditionsAcceptedDateTime { get; set; }

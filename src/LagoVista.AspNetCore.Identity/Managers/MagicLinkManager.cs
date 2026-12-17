@@ -91,6 +91,49 @@ namespace LagoVista.UserAdmin.Managers
             return InvokeResult<string>.Create(rawCode);
         }
 
+        public async Task<InvokeResult> RequestCustomerWelcomeAsync(string appUserId, string referringTrexel, string activeTrexel, MagicLinkRequestContext context)
+        {
+            if (String.IsNullOrWhiteSpace(appUserId)) return InvokeResult.FromError("missing_customer");
+            var user = await _userManager.FindByIdAsync(appUserId);
+            if (!IsRegisteredCustomer(user)) return InvokeResult.FromError("invalid_customer");
+
+            var rawCode = GenerateCode();
+            var attempt = new MagicLinkAttempt
+            {
+                Id = Guid.NewGuid().ToString("N"),
+                Email = NormalizeEmail(user.Email),
+                UserId = user.Id,
+                Channel = MagicLinkAttempt.Channel_Portal,
+                Purpose = MagicLinkAttempt.Purpose_CustomerWelcome,
+                CodeHash = Hash(rawCode),
+                ExpiresAtUtc = DateTime.UtcNow.Add(MagicLinkTtl),
+                ReturnUrl = CommonLinks.Home,
+                IpAddress = context?.IpAddress,
+                UserAgent = context?.UserAgent,
+                CorrelationId = context?.CorrelationId
+            };
+            var create = await _store.CreateAsync(attempt);
+            if (!create.Successful) return create;
+
+            var sender = System.Net.WebUtility.HtmlEncode(String.IsNullOrWhiteSpace(referringTrexel) ? "Your AppTrex team" : referringTrexel);
+            var specialist = System.Net.WebUtility.HtmlEncode(String.IsNullOrWhiteSpace(activeTrexel) ? "your AppTrex team" : activeTrexel);
+            var userName = System.Net.WebUtility.HtmlEncode(user.FirstName ?? "there");
+            var link = System.Net.WebUtility.HtmlEncode(GetWebURI().TrimEnd('/') + "/api/auth/customer-welcome?code=" + Uri.EscapeDataString(rawCode));
+            var body = $"<div><h1>Welcome to AppTrex!</h1><p>Hi {userName},</p><p>{sender} has finished getting your account ready, and {specialist} is waiting to pick up your conversation and get some real work done.</p><p><a href=\"{link}\">Start your journey with {specialist}</a></p><p>Your link expires in {(int)MagicLinkTtl.TotalMinutes} minutes and can only be used once.</p></div>";
+            var result = await _emailSender.SendInBackgroundAsync(user.Email, "Welcome to AppTrex — your team is ready", body, _appConfig.SystemOwnerOrg, ToEntityHeader(user));
+            if (!result.Successful)
+            {
+                await _store.DeleteAsync(attempt.Id);
+                return InvokeResult.FromError("welcome_email_send_failed");
+            }
+            return InvokeResult.Success;
+        }
+
+        private static bool IsRegisteredCustomer(AppUser user)
+            => user != null && !user.IsAnonymous && !user.IsAccountDisabled && !user.IsUserDevice &&
+                user.LoginType == LoginTypes.AppUser && !String.IsNullOrWhiteSpace(user.Email) &&
+                user.CurrentOrganization != null;
+
         public async Task<InvokeResult<AuthenticationResponse>> ConsumeAsync(string code, MagicLinkConsumeContext context)
         {
             if (string.IsNullOrWhiteSpace(code))
@@ -101,7 +144,18 @@ namespace LagoVista.UserAdmin.Managers
                 return InvokeResult<AuthenticationResponse>.FromError("invalid_channel");
 
             var nowUtc = DateTime.UtcNow;
-            var consume = await _store.TryConsumeAsync(Hash(code), nowUtc);
+            // Email-preview GETs cannot consume welcome links. Keep ordinary sign-in behavior.
+            var hash = Hash(code);
+            var candidate = await _store.GetByCodeHashAsync(hash);
+            if (context?.ConfirmedWelcome == true)
+            {
+                if (candidate?.Purpose != MagicLinkAttempt.Purpose_CustomerWelcome || candidate.Channel != MagicLinkAttempt.Channel_Portal)
+                    return InvokeResult<AuthenticationResponse>.FromError("invalid_customer_welcome");
+            }
+            else if (candidate?.Purpose == MagicLinkAttempt.Purpose_CustomerWelcome)
+                return InvokeResult<AuthenticationResponse>.FromError("welcome_confirmation_required");
+
+            var consume = await _store.TryConsumeAsync(hash, nowUtc);
             if (!consume.Successful)
             {
                 await _authLogMgr.AddAsync(AuthLogTypes.MagicLinkConsumptionFailed, org: _appConfig.SystemOwnerOrg, errors: FirstErrorOrDefault(consume), extras: $"channel={channel}", redirectUri: context?.ReturnUrl ?? "");
@@ -118,6 +172,26 @@ namespace LagoVista.UserAdmin.Managers
             var appUser = await _userManager.FindByIdAsync(attempt.UserId);
             if (appUser == null)
                 return InvokeResult<AuthenticationResponse>.FromError("user_not_found");
+
+            if (attempt.Purpose == MagicLinkAttempt.Purpose_CustomerWelcome)
+            {
+                if (context?.ConfirmedWelcome != true || channel != MagicLinkAttempt.Channel_Portal ||
+                    !IsRegisteredCustomer(appUser) ||
+                    !String.Equals(NormalizeEmail(appUser.Email), attempt.Email, StringComparison.Ordinal))
+                    return InvokeResult<AuthenticationResponse>.FromError("invalid_customer_welcome");
+
+                // Purpose-bound single-use proof of possession of this account's email.
+                // Confirm with UserAdmin Identity, never a client-supplied confirmation flag.
+                if (!appUser.EmailConfirmed)
+                {
+                    var confirmationToken = await _userManager.GenerateEmailConfirmationTokenAsync(appUser);
+                    var confirm = await _userManager.ConfirmEmailAsync(appUser, confirmationToken);
+                    if (!confirm.Successful) return confirm.ToInvokeResult<AuthenticationResponse>();
+                    appUser = await _userManager.FindByIdAsync(attempt.UserId);
+                    if (!IsRegisteredCustomer(appUser) || !appUser.EmailConfirmed)
+                        return InvokeResult<AuthenticationResponse>.FromError("email_confirmation_failed");
+                }
+            }
 
             var userEh = ToEntityHeader(appUser);
             await _authLogMgr.AddAsync(AuthLogTypes.MagicLinkConsumed, user: userEh, org: _appConfig.SystemOwnerOrg, errors: "", extras: $"channel={channel}", redirectUri: context?.ReturnUrl ?? "", challengeId: attempt.Id);

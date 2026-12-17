@@ -474,7 +474,27 @@ namespace LagoVista.UserAdmin.Managers
                 }            
         }
 
-            public async Task<InvokeResult<CreateUserResponse>> CreateUserAsync(RegisterUser newUser, bool autoLogin = true, ExternalLogin externalLogin = null, string defaultUserId = null)
+            public Task<InvokeResult<CreateUserResponse>> CreateUserAsync(RegisterUser newUser, bool autoLogin = true, ExternalLogin externalLogin = null, string defaultUserId = null)
+                => CreateUserCoreAsync(newUser, autoLogin, externalLogin, defaultUserId, null);
+
+            // Not bound to the general public registration DTO. Only the AppTrex server
+            // entry point constructs this versioned positive consent receipt.
+            public Task<InvokeResult<CreateUserResponse>> CreateAppTrexWelcomeUserAsync(RegisterUser newUser, AppTrexRegistrationConsent consent)
+            {
+                if (newUser == null || consent == null || !consent.AiTeamAcknowledged ||
+                    consent.AiTeamVersion != AppTrexRegistrationConsent.CurrentAiTeamVersion ||
+                    consent.AiTeamText != AppTrexRegistrationConsent.CurrentAiTeamText ||
+                    !consent.TermsAccepted || String.IsNullOrWhiteSpace(consent.TermsVersion) ||
+                    consent.AcceptedUtc == default || String.IsNullOrWhiteSpace(consent.OriginActorId) ||
+                    String.IsNullOrWhiteSpace(consent.OriginConversationId))
+                    return Task.FromResult(InvokeResult<CreateUserResponse>.FromError("Please acknowledge the AI virtual team and accept the current terms to register."));
+                if (newUser.Source != UserCreationSource.UserSelfRegistration || newUser.LoginType != LoginTypes.AppUser ||
+                    newUser.ClientType != "WEBAPP" || !String.IsNullOrWhiteSpace(newUser.OrgId) || !String.IsNullOrWhiteSpace(newUser.InviteId))
+                    return Task.FromResult(InvokeResult<CreateUserResponse>.FromError("AppTrex welcome requires direct registered web account creation."));
+                return CreateUserCoreAsync(newUser, false, null, null, consent);
+            }
+
+            private async Task<InvokeResult<CreateUserResponse>> CreateUserCoreAsync(RegisterUser newUser, bool autoLogin, ExternalLogin externalLogin, string defaultUserId, AppTrexRegistrationConsent consent)
             {
                 if (externalLogin != null && newUser.ClientType != "WEBAPP")
                     throw new InvalidOperationException("External login registration is only supported for WEBAPP clients.");
@@ -514,6 +534,13 @@ namespace LagoVista.UserAdmin.Managers
                 _adminLogger.Trace($"{this.Tag()} - Prevalidation complete.");
 
                 var appUser = BuildAppUser(newUser, userName, defaultUserId);
+                if (consent != null)
+                {
+                    appUser.AppTrexRegistrationConsent = consent;
+                    appUser.TermsAndConditionsAccepted = consent.TermsAccepted;
+                    appUser.TermsAndConditionsAcceptedIPAddress = consent.IpAddress;
+                    appUser.TermsAndConditionsAcceptedDateTime = consent.AcceptedUtc.ToString("O");
+                }
                 await ApplyAppEndUserContextAsync(newUser, appUser);
                 await ApplyExternalLoginAsync(appUser, externalLogin);
 
@@ -543,7 +570,9 @@ namespace LagoVista.UserAdmin.Managers
                 await LogEntityActionAsync(appUser.Id, typeof(AppUser).Name, "New User Registered", null, appUser.ToEntityHeader());
 
                 // Email confirmation (skips if no email)
-                var emailConfirmResult = await SendEmailConfirmationIfNeededAsync(newUser, appUser);
+                // AppTrex welcome sends its purpose-bound email-verification/sign-in link once the real organization is ready.
+                // All other registration flows keep their existing verification email.
+                var emailConfirmResult = consent == null ? await SendEmailConfirmationIfNeededAsync(newUser, appUser) : InvokeResult.Success;
                 if (!emailConfirmResult.Successful)
                 {
                     return InvokeResult<CreateUserResponse>.FromInvokeResult(emailConfirmResult);

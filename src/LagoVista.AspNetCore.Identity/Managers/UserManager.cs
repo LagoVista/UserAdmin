@@ -86,7 +86,7 @@ namespace LagoVista.AspNetCore.Identity.Managers
         public async Task<string> GenerateEmailConfirmationTokenAsync(AppUser user)
         {
             var token = await _userManager.GenerateEmailConfirmationTokenAsync(user);
-            _logger.Trace($"[EMAILTOKEN] {token}");
+            // Email confirmation credentials must never be written to logs.
             var tokenBytes = Encoding.UTF8.GetBytes(token);
             var code = WebEncoders.Base64UrlEncode(tokenBytes);
             return code;
@@ -118,7 +118,7 @@ namespace LagoVista.AspNetCore.Identity.Managers
         {
             var tokenBytes = WebEncoders.Base64UrlDecode(code);
             var token = Encoding.UTF8.GetString(tokenBytes);
-             _logger.Trace($"[EMAILTOKEN] {token}");
+            // Email confirmation credentials must never be written to logs.
 
             var result = await _userManager.ConfirmEmailAsync(user, token);
             if (result.Succeeded)

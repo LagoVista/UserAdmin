@@ -6,6 +6,7 @@ using LagoVista.Core.Models;
 using LagoVista.Core.Validation;
 using LagoVista.UserAdmin.Models.Auth;
 using LagoVista.UserAdmin.Models.DTOs;
+using LagoVista.UserAdmin.Models.Users;
 using System.Threading.Tasks;
 
 namespace LagoVista.UserAdmin.Managers
@@ -13,5 +14,7 @@ namespace LagoVista.UserAdmin.Managers
     public interface IUserRegistrationManager
     {
         Task<InvokeResult<CreateUserResponse>> CreateUserAsync(RegisterUser newUser, bool autoLogin = true, ExternalLogin externalLogin = null, string userId = null);
+        // Password is one signup mechanism. The receipt and welcome ceremony are independent of it.
+        Task<InvokeResult<CreateUserResponse>> CreateAppTrexWelcomeUserAsync(RegisterUser newUser, AppTrexRegistrationConsent consent);
     }
 }

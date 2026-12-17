@@ -12,6 +12,8 @@ namespace LagoVista.UserAdmin.Interfaces.REpos.Account
     public interface IMagicLinkManager
     {
         Task<InvokeResult> RequestSignInLinkAsync(MagicLinkRequest request, MagicLinkRequestContext context);
+        // Server-only: welcome a real registered customer, never a provisional identity.
+        Task<InvokeResult> RequestCustomerWelcomeAsync(string appUserId, string referringTrexel, string activeTrexel, MagicLinkRequestContext context);
         Task<InvokeResult<string>> RequestSignInLinkAsyncForTesting(MagicLinkRequest request, MagicLinkRequestContext context);
         Task<InvokeResult<AuthenticationResponse>> ConsumeAsync(string code, MagicLinkConsumeContext context);
         Task<InvokeResult<AppUser>> ExchangeAsync(string exchangeCode, MagicLinkExchangeContext context);
@@ -37,6 +39,8 @@ namespace LagoVista.UserAdmin.Interfaces.REpos.Account
     public class MagicLinkConsumeContext
     {
         public string Channel { get; set; }
+        // The hosting server sets this only on an explicit welcome confirmation POST.
+        public bool ConfirmedWelcome { get; set; }
         public string IpAddress { get; set; }
         public string UserAgent { get; set; }
         public string ReturnUrl { get; set; }
