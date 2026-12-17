@@ -108,6 +108,12 @@ namespace LagoVista.UserAdmin.Repos.Orgs
             }
         }
 
+        public async Task<List<Organization>> FindOwnedOrganizationsByNameAsync(string userId, string name)
+        {
+            var matches = await QueryAsync(org => org.Owner.Id == userId && org.Name == name);
+            return matches.ToList();
+        }
+
         public async Task EnsureRelationalOrganizationAsync(Organization org)
         {
             if (org == null) throw new ArgumentNullException(nameof(org));

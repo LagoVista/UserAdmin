@@ -118,53 +118,73 @@ namespace LagoVista.UserAdmin.Managers
 
             ValidationCheck(organizationViewModel, Core.Validation.Actions.Create);
 
-            if (await _organizationRepo.QueryNamespaceInUseAsync(organizationViewModel.Namespace))
+            // Normal registered accounts must exist in relational storage before creating
+            // a billing-contact organization; ordinary identity registration creates the document.
+            var currentUser = await _appUserRepo.FindByIdAsync(user.Id);
+            if (currentUser == null) return InvokeResult<Organization>.FromError("Organization owner does not exist.");
+            await _appUserRepo.EnsureRelationalUserAsync(currentUser);
+
+            Organization organization;
+            if (!String.IsNullOrEmpty(orgId) && await _organizationRepo.QueryOrganizationExistAsync(orgId))
             {
-                result.Errors.Add(new ErrorMessage(UserAdminResources.Organization_NamespaceInUse.Replace(Tokens.NAMESPACE, organizationViewModel.Namespace)));
-                return result;
+                organization = await _organizationRepo.GetOrganizationAsync(orgId);
+                if (organization?.Owner?.Id != user.Id ||
+                    organization.Name != organizationViewModel.Name ||
+                    !String.Equals(organization.Namespace.ToString(), organizationViewModel.Namespace, StringComparison.OrdinalIgnoreCase) ||
+                    (await _orgUserRepo.GetUsersForOrgAsync(orgId)).Any(m => m.UserId.Value != user.Id))
+                    return InvokeResult<Organization>.FromError("Cannot resume organization setup for this user.");
+                await _organizationRepo.EnsureRelationalOrganizationAsync(organization);
             }
-
-            var organization = new Organization();
-            // Used to force a user id, to only be called by tests.
-            if(!String.IsNullOrEmpty(orgId))
-                organization.Id = orgId;
             else
-                organization.SetId();
-          
-            organization.SetCreationUpdatedFields(user);
-            organizationViewModel.MapToOrganization(organization);
-            organization.Status = UserAdminResources.Organization_Status_Active;
-            organization.TechnicalContact = user;
-            organization.AdminContact = user;
-            organization.BillingContact = user;
-            organization.DefaultProjectLead = user;
-            organization.DefaultProjectAdminLead = user;
-            organization.DefaultContributor = user;
-            organization.DefaultQAResource = user;
-            organization.Owner = user;
-            organization.IsForProductLine = false;
-            organization.DefaultVectorCollectionName = $"{organization.Namespace}-indexes";
-
-            /* Create the Organization in Storage */
-            await _organizationRepo.AddOrganizationAsync(organization);
+            {
+                if (await _organizationRepo.QueryNamespaceInUseAsync(organizationViewModel.Namespace))
+                {
+                    result.Errors.Add(new ErrorMessage(UserAdminResources.Organization_NamespaceInUse.Replace(Tokens.NAMESPACE, organizationViewModel.Namespace)));
+                    return result;
+                }
+    
+                organization = new Organization();
+                // Used to force a user id, to only be called by tests.
+                if(!String.IsNullOrEmpty(orgId))
+                    organization.Id = orgId;
+                else
+                    organization.SetId();
+              
+                organization.SetCreationUpdatedFields(user);
+                organizationViewModel.MapToOrganization(organization);
+                organization.Status = UserAdminResources.Organization_Status_Active;
+                organization.TechnicalContact = user;
+                organization.AdminContact = user;
+                organization.BillingContact = user;
+                organization.DefaultProjectLead = user;
+                organization.DefaultProjectAdminLead = user;
+                organization.DefaultContributor = user;
+                organization.DefaultQAResource = user;
+                organization.Owner = user;
+                organization.IsForProductLine = false;
+                organization.DefaultVectorCollectionName = $"{organization.Namespace}-indexes";
+    
+                /* Create the Organization in Storage */
+                await _organizationRepo.AddOrganizationAsync(organization);
+            }
 
             await _authLogMgr.AddAsync(AuthLogTypes.OrganizationCreationStarted, user.Id, user.Text, organization.Id, organization.Name);
 
-            var currentUser = await _appUserRepo.FindByIdAsync(user.Id);
-
             var ownerRoleId = _defaultRoleList.GetStandardRoles().Single(rl => rl.Key == DefaultRoleList.OWNER).Id;
-            await _userRoleManager.GrantUserRoleAsync(user.Id, ownerRoleId,organization.ToEntityHeader() , user);
+            if (!await _userRoleManager.UserHasRoleAsync(ownerRoleId, user.Id, organization.Id))
+                await _userRoleManager.GrantUserRoleAsync(user.Id, ownerRoleId, organization.ToEntityHeader(), user);
 
-            var addUserResult = await AddUserToOrgAsync(currentUser.ToEntityHeader(), organization.ToEntityHeader(), currentUser.ToEntityHeader(), true, true);
-            if (!addUserResult.Successful)
+            if (!await _orgUserRepo.QueryOrgHasUserAsync(organization.Id, currentUser.Id))
             {
-                return InvokeResult<Organization>.FromInvokeResult(addUserResult);
+                var addUserResult = await AddUserToOrgAsync(currentUser.ToEntityHeader(), organization.ToEntityHeader(), currentUser.ToEntityHeader(), true, true);
+                if (!addUserResult.Successful)
+                    return InvokeResult<Organization>.FromInvokeResult(addUserResult);
             }
 
             if (currentUser.Organizations == null) currentUser.Organizations = new List<EntityHeader>();
 
             /* add the organization ot the newly created user */
-            currentUser.Organizations.Add(organization.ToEntityHeader());
+            if (!currentUser.Organizations.Any(item => item.Id == organization.Id)) currentUser.Organizations.Add(organization.ToEntityHeader());
 
             //In this case we are creating a new org for first time through, make sure they have all the correct privelages.
             if (currentUser.CurrentOrganization == null)
