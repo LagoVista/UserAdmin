@@ -70,6 +70,7 @@ namespace LagoVista.UserAdmin.Interfaces.Managers
 
         Task<InvokeResult> AddTestRunAsync(AppUserTestRun run, List<ArtifactFlie> files, EntityHeader org, EntityHeader user);
         Task<InvokeResult> VerifyTestRunAsync(AppUserTestRun run, EntityHeader org, EntityHeader user);
+        Task<InvokeResult> VerifyAdmittedForgeRunAsync(AppUserTestRun run, EntityHeader org, LagoVista.Core.Interfaces.ISystemUsers systemUsers);
         
         Task<ListResponse<AppUserTestRunSummary>> GetTestRunsAsync(ListRequest request, EntityHeader org, EntityHeader user);
         Task<AppUserTestRun> GetTestRunAsync(string runId, EntityHeader org, EntityHeader user);

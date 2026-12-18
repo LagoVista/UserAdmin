@@ -24,15 +24,54 @@ namespace LagoVista.UserAdmin.Auth.Tests
     [TestFixture]
     public class AuthScenarioPreparationTests
     {
-        private static AppUserTestingManager CreateManager(IAppUserTestingDslRepo scenarios, IUserManager users, IUserRegistrationManager registration, IAppConfig config = null, ISecurity security = null, IAppUserRepo accounts = null, IAuthViewRepo views = null)
+        private static AppUserTestingManager CreateManager(IAppUserTestingDslRepo scenarios, IUserManager users, IUserRegistrationManager registration, IAppConfig config = null, ISecurity security = null, IAppUserRepo accounts = null, IAuthViewRepo views = null, IAuthenticationLogManager logs = null)
         {
             var logger = Mock.Of<IAdminLogger>();
             return new AppUserTestingManager(scenarios, Mock.Of<IAppUserTestRunRepo>(), Mock.Of<IDependencyManager>(),
                 security ?? Mock.Of<ISecurity>(), logger, Mock.Of<IOrganizationManager>(), accounts ?? Mock.Of<IAppUserRepo>(),
                 Mock.Of<IAppUserManager>(), Mock.Of<ISignInManager>(), logger, views ?? Mock.Of<IAuthViewRepo>(),
-                Mock.Of<IAuthenticationLogManager>(), users, Mock.Of<IMagicLinkManager>(), registration,
+                logs ?? Mock.Of<IAuthenticationLogManager>(), users, Mock.Of<IMagicLinkManager>(), registration,
                 Mock.Of<IPasswordResetCodeRepo>(), Mock.Of<IEmailVerificationCodeRepo>(), Mock.Of<ITestArtifactStorage>(),
                 config ?? Mock.Of<IAppConfig>());
+        }
+
+        [TestCase(true, false)]
+        [TestCase(false, false)]
+        [TestCase(true, true)]
+        public async Task VerificationScopesAnonymousEventsToAdmittedFixture(bool admitted, bool stale)
+        {
+            var org = EntityHeader.Create("owner", "Owner");
+            var actor = EntityHeader.Create("actor", "Actor");
+            var config = new Mock<IAppConfig>();
+            config.SetupGet(x => x.Environment).Returns(Environments.Development);
+            config.SetupGet(x => x.SystemOwnerOrg).Returns(org);
+            var actors = new Mock<ISystemUsers>();
+            actors.SetupGet(x => x.HostUser).Returns(actor);
+            var scenario = new AppUserTestScenario();
+            scenario.ExpectedAuthLogEvents.Add("PasswordAuthenticationStarted");
+            scenario.ExpectedAuthLogEvents.Add("PasswordAuthenticationFailed");
+            var scenarios = new Mock<IAppUserTestingDslRepo>();
+            scenarios.Setup(x => x.GetByIdAsync("scenario")).ReturnsAsync(scenario);
+            var logs = new Mock<IAuthenticationLogManager>(MockBehavior.Strict);
+            var started = new AuthenticationLog(AuthLogTypes.PasswordAuthenticationStarted) { CreationDate = DateTime.UtcNow.AddMinutes(stale ? -30 : 0) };
+            var failed = new AuthenticationLog(AuthLogTypes.PasswordAuthenticationFailed);
+            var empty = ListResponse<AuthenticationLog>.Create(Array.Empty<AuthenticationLog>(), new ListRequest());
+            logs.Setup(x => x.GetForUserNameAsync(TestUserSeed.Email.ToLowerInvariant(), It.IsAny<ListRequest>(), org, actor)).ReturnsAsync(empty);
+            logs.Setup(x => x.GetForUserIdAsync(TestUserSeed.User.Id, It.IsAny<ListRequest>(), org, actor))
+                .ReturnsAsync(ListResponse<AuthenticationLog>.Create(new[] { failed }, new ListRequest()));
+            if (admitted)
+            {
+                logs.Setup(x => x.GetForUserNameAsync(TestUserSeed.Email.ToLowerInvariant(), It.IsAny<ListRequest>(), It.Is<EntityHeader>(h => h.Id == "anonymous"), actor))
+                    .ReturnsAsync(ListResponse<AuthenticationLog>.Create(new[] { started }, new ListRequest()));
+                logs.Setup(x => x.GetForUserIdAsync(TestUserSeed.User.Id, It.IsAny<ListRequest>(), It.Is<EntityHeader>(h => h.Id == "anonymous"), actor)).ReturnsAsync(empty);
+            }
+            var manager = CreateManager(scenarios.Object, Mock.Of<IUserManager>(), Mock.Of<IUserRegistrationManager>(), config.Object, logs: logs.Object);
+            var run = new AppUserTestRun { TestScenario = EntityHeader.Create("scenario", "Scenario"), Status = TestRunStatus.Passed,
+                Started = DateTime.UtcNow.AddSeconds(-2).ToString("O"), Finished = DateTime.UtcNow.ToString("O") };
+            var result = admitted ? await manager.VerifyAdmittedForgeRunAsync(run, org, actors.Object) : await manager.VerifyTestRunAsync(run, org, actor);
+            Assert.That(result.Successful, Is.EqualTo(admitted && !stale));
+            if (admitted && stale) Assert.That(result.Errors[0].ErrorCode, Is.EqualTo("auth_verification_password_started_missing"));
+            logs.VerifyAll();
         }
 
         [TestCase(Environments.Production, "owner", "actor")]

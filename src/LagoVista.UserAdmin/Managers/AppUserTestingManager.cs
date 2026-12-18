@@ -572,7 +572,20 @@ namespace LagoVista.UserAdmin.Managers
 
         /// <summary>Verify the seeded browser test without storing a second run or copying artifacts.
         /// Forge retains the detailed result in its own expiring evidence domain.</summary>
-        public async Task<InvokeResult> VerifyTestRunAsync(AppUserTestRun run, EntityHeader org, EntityHeader user)
+        public Task<InvokeResult> VerifyTestRunAsync(AppUserTestRun run, EntityHeader org, EntityHeader user)
+            => VerifyRunCoreAsync(run, org, user, false);
+
+        public Task<InvokeResult> VerifyAdmittedForgeRunAsync(AppUserTestRun run, EntityHeader org, ISystemUsers systemUsers)
+        {
+            var actor = systemUsers?.HostUser;
+            if (AppConfig?.Environment != Environments.Development || String.IsNullOrWhiteSpace(actor?.Id) ||
+                String.IsNullOrWhiteSpace(org?.Id) || !String.Equals(org.Id, AppConfig.SystemOwnerOrg?.Id, StringComparison.OrdinalIgnoreCase))
+                return Task.FromResult(InvokeResult.FromError("DEV fixture authority required.", "auth_verification_invalid"));
+
+            return VerifyRunCoreAsync(run, org, actor, true);
+        }
+
+        private async Task<InvokeResult> VerifyRunCoreAsync(AppUserTestRun run, EntityHeader org, EntityHeader user, bool admittedForge)
         {
             await AuthorizeAsync(user, org, typeof(AppUserTestRun), Actions.Create);
             if (run?.TestScenario == null || String.IsNullOrWhiteSpace(run.TestScenario.Id))
@@ -582,7 +595,13 @@ namespace LagoVista.UserAdmin.Managers
                 return InvokeResult.FromError("Authentication scenario not found.", "auth_verification_invalid");
             // Never trust caller-supplied verification or write the resulting user snapshot.
             run.Verification = null;
-            await VerifyCompletedRunAsync(run, scenario, org, user);
+            var codes = admittedForge ? new List<string>() : null;
+            await VerifyCompletedRunAsync(run, scenario, org, user, codes);
+            if (admittedForge && run.Status == TestRunStatus.Failed)
+            {
+                if (codes.Count == 0) codes.Add("auth_verification_browser_failed");
+                return InvokeResult.FromErrors(codes.Select(AuthVerificationDiagnostics.Safe).ToArray());
+            }
             return run.Status == TestRunStatus.Failed
                 ? InvokeResult.FromError("Authentication scenario verification failed.", "auth_verification_failed")
                 : InvokeResult.Success;
