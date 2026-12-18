@@ -10,12 +10,27 @@ namespace LagoVista.UserAdmin.Managers
 {
     public partial class AppUserTestingManager
     {
-        public async Task<InvokeResult<AuthRunnerPlan>> BuildRunnerPlanAsync(string scenarioId, bool headless, EntityHeader org, EntityHeader user)
+        public Task<InvokeResult<AuthRunnerPlan>> BuildRunnerPlanAsync(string scenarioId, bool headless, EntityHeader org, EntityHeader user)
+            => BuildPlanAsync(scenarioId, headless, org, user, false);
+
+        // Called only after the signed controller admits the active machine-owned execution.
+        public Task<InvokeResult<AuthRunnerPlan>> BuildAdmittedForgePlanAsync(string scenarioId, EntityHeader org, LagoVista.Core.Interfaces.ISystemUsers systemUsers)
+        {
+            var actor = systemUsers?.HostUser;
+            if (AppConfig?.Environment != LagoVista.Core.Interfaces.Environments.Development ||
+                String.IsNullOrWhiteSpace(org?.Id) || !String.Equals(org.Id, AppConfig.SystemOwnerOrg?.Id, StringComparison.OrdinalIgnoreCase) ||
+                String.IsNullOrWhiteSpace(actor?.Id))
+                return Task.FromResult(InvokeResult<AuthRunnerPlan>.FromError("DEV fixture authority required.", "auth_plan_seed_authorization_failed"));
+
+            return BuildPlanAsync(scenarioId, true, org, actor, true);
+        }
+
+        private async Task<InvokeResult<AuthRunnerPlan>> BuildPlanAsync(string scenarioId, bool headless, EntityHeader org, EntityHeader user, bool admittedForge)
         {
             var stage = "auth_plan_definition_invalid";
             try
             {
-                var result = await BuildRunnerPlanCoreAsync(scenarioId, headless, org, user, value => stage = value);
+                var result = await BuildRunnerPlanCoreAsync(scenarioId, headless, org, user, value => stage = value, admittedForge);
                 if (headless && !result.Successful)
                 {
                     _adminLogger.Trace($"Headless auth preparation rejected at {stage}.");
@@ -31,7 +46,7 @@ namespace LagoVista.UserAdmin.Managers
             }
         }
 
-        private async Task<InvokeResult<AuthRunnerPlan>> BuildRunnerPlanCoreAsync(string scenarioId, bool headless, EntityHeader org, EntityHeader user, Action<string> reportStage)
+        private async Task<InvokeResult<AuthRunnerPlan>> BuildRunnerPlanCoreAsync(string scenarioId, bool headless, EntityHeader org, EntityHeader user, Action<string> reportStage, bool admittedForge)
         {
             if (String.IsNullOrEmpty(scenarioId)) return InvokeResult<AuthRunnerPlan>.FromError("MissingScenarioId", "scenarioId is required.");
 
@@ -84,7 +99,7 @@ namespace LagoVista.UserAdmin.Managers
 
             // State setup is a server responsibility. Do it before constructing inputs so every
             // symbolic canonical value can be converted into a concrete value for the runner.
-            var credentialsResult = await ApplySetupAsync(scenarioId, org, user, reportStage);
+            var credentialsResult = await ApplySetupAsync(scenarioId, org, user, reportStage, admittedForge, scenario);
             if (!credentialsResult.Successful) return credentialsResult.ToInvokeResult<AuthRunnerPlan>();
             var credentials = credentialsResult.Result ?? new TestUserCredentials();
 

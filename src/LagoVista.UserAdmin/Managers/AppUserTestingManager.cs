@@ -160,15 +160,25 @@ namespace LagoVista.UserAdmin.Managers
         public Task<InvokeResult<TestUserCredentials>> ApplySetupAsync(string testSceanrioId, EntityHeader org, EntityHeader user)
             => ApplySetupAsync(testSceanrioId, org, user, _ => { });
 
-        private async Task<InvokeResult<TestUserCredentials>> ApplySetupAsync(string testSceanrioId, EntityHeader org, EntityHeader user, Action<string> reportStage)
+        private async Task<InvokeResult<TestUserCredentials>> ApplySetupAsync(string testSceanrioId, EntityHeader org, EntityHeader user, Action<string> reportStage, bool admittedForge = false, AppUserTestScenario preparedScenario = null)
         {
             reportStage("auth_plan_definition_invalid");
-            var scanario = await _testScenarioRepo.GetByIdAsync(testSceanrioId);
+            var scanario = preparedScenario ?? await _testScenarioRepo.GetByIdAsync(testSceanrioId);
             _adminLogger.Trace($"{this.Tag()} Applying test user setup for scenario: {scanario.Name}");
 
             var preconditions = scanario.PreConditions;
 
             ValidationCheck(preconditions, Actions.Any);
+
+            // A signed run may only prepare the fixed test identity. Never apply
+            // interactive OAuth reconciliation to another account on its behalf.
+            if (admittedForge)
+            {
+                reportStage("auth_plan_seed_authorization_failed");
+                if (preconditions.UserHasOAuthGitHub.Value == SetCondition.Set)
+                    return InvokeResult<TestUserCredentials>.FromError("External account setup is unavailable to Forge.");
+                await AuthorizeAsync(user, org, typeof(AppUser), Actions.Update, TestUserSeed.User.Id);
+            }
 
             var timeStamp = DateTime.UtcNow.ToJSONString();
 
@@ -177,6 +187,8 @@ namespace LagoVista.UserAdmin.Managers
             if (devTestUser != null && devTestUser.Id != TestUserSeed.User.Id)
             {
                 reportStage("auth_plan_seed_state_failed");
+                if (admittedForge)
+                    return InvokeResult<TestUserCredentials>.FromError("Synthetic account identity conflict.");
                 _adminLogger.Trace($"{this.Tag()} Test user already exists but has a different ID, likely created by OAuth deleting before applying setup.");
                 await _appUserManager.DeleteUserAsync(devTestUser.Id, org, user, false);
                 _adminLogger.Trace($"{this.Tag()} Test user deleted.");
@@ -184,13 +196,17 @@ namespace LagoVista.UserAdmin.Managers
 
             reportStage("auth_plan_seed_lookup_failed");
             var testUser = await _appUserRepo.FindByIdAsync(TestUserSeed.User.Id);
+            if (admittedForge && testUser != null && testUser.Id != TestUserSeed.User.Id)
+                return InvokeResult<TestUserCredentials>.FromError("Synthetic account identity conflict.");
             if (preconditions.EnsureUserExists.Value == SetCondition.NotSet)
             {
                 reportStage("auth_plan_seed_state_failed");
                 _adminLogger.Trace($"{this.Tag()} User Should Not Exist");
 
                 var gitHubUser = await _appUserRepo.GetUserByExternalLoginAsync(ExternalLoginTypes.GitHub, "sloauth");
-                if (gitHubUser != null)
+                if (admittedForge && gitHubUser != null && gitHubUser.Id != TestUserSeed.User.Id)
+                    return InvokeResult<TestUserCredentials>.FromError("External account identity conflict.");
+                if (gitHubUser != null && !admittedForge)
                 {
                     _adminLogger.Trace($"{this.Tag()} User Should Not Exist - GitHub Login Found - Deleting");
                     await _appUserManager.DeleteUserAsync(gitHubUser.Id, org, user, false);
@@ -258,6 +274,14 @@ namespace LagoVista.UserAdmin.Managers
                 _adminLogger.Trace($"{this.Tag()} User Should Exist - Created.");
 
                 testUser = result.Result.AppUser;
+                if (admittedForge && testUser?.Id != TestUserSeed.User.Id)
+                    return InvokeResult<TestUserCredentials>.FromError("Unexpected synthetic account identity.");
+            }
+
+            if (!admittedForge)
+            {
+                reportStage("auth_plan_seed_authorization_failed");
+                await AuthorizeAsync(testUser, AuthorizeResult.AuthorizeActions.Update, user, org);
             }
 
             reportStage("auth_plan_seed_state_failed");
@@ -455,8 +479,6 @@ namespace LagoVista.UserAdmin.Managers
             await ApplyEmailVerificationCodeSetupAsync(testUser, preconditions.EmailVerificationCode, userCredentials);
 
             _adminLogger.Trace($"{this.Tag()} Updated user with preconditions.");   
-            reportStage("auth_plan_seed_authorization_failed");
-            await AuthorizeAsync(testUser, AuthorizeResult.AuthorizeActions.Update, user, org);
             reportStage("auth_plan_seed_write_failed");
             await _appUserRepo.UpdateAsync(testUser);
 

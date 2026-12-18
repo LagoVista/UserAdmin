@@ -82,6 +82,7 @@ namespace LagoVista.UserAdmin.Interfaces.Managers
         #endregion
 
         Task<InvokeResult<AuthRunnerPlan>> BuildRunnerPlanAsync(string scenarioId, bool headless, EntityHeader org, EntityHeader user);
+        Task<InvokeResult<AuthRunnerPlan>> BuildAdmittedForgePlanAsync(string scenarioId, EntityHeader org, LagoVista.Core.Interfaces.ISystemUsers systemUsers);
     }
 
     public class ArtifactFlie

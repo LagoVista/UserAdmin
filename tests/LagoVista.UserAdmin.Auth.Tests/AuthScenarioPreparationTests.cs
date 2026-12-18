@@ -24,15 +24,65 @@ namespace LagoVista.UserAdmin.Auth.Tests
     [TestFixture]
     public class AuthScenarioPreparationTests
     {
-        private static AppUserTestingManager CreateManager(IAppUserTestingDslRepo scenarios, IUserManager users, IUserRegistrationManager registration)
+        private static AppUserTestingManager CreateManager(IAppUserTestingDslRepo scenarios, IUserManager users, IUserRegistrationManager registration, IAppConfig config = null, ISecurity security = null, IAppUserRepo accounts = null, IAuthViewRepo views = null)
         {
             var logger = Mock.Of<IAdminLogger>();
             return new AppUserTestingManager(scenarios, Mock.Of<IAppUserTestRunRepo>(), Mock.Of<IDependencyManager>(),
-                Mock.Of<ISecurity>(), logger, Mock.Of<IOrganizationManager>(), Mock.Of<IAppUserRepo>(),
-                Mock.Of<IAppUserManager>(), Mock.Of<ISignInManager>(), logger, Mock.Of<IAuthViewRepo>(),
+                security ?? Mock.Of<ISecurity>(), logger, Mock.Of<IOrganizationManager>(), accounts ?? Mock.Of<IAppUserRepo>(),
+                Mock.Of<IAppUserManager>(), Mock.Of<ISignInManager>(), logger, views ?? Mock.Of<IAuthViewRepo>(),
                 Mock.Of<IAuthenticationLogManager>(), users, Mock.Of<IMagicLinkManager>(), registration,
                 Mock.Of<IPasswordResetCodeRepo>(), Mock.Of<IEmailVerificationCodeRepo>(), Mock.Of<ITestArtifactStorage>(),
-                Mock.Of<IAppConfig>());
+                config ?? Mock.Of<IAppConfig>());
+        }
+
+        [TestCase(Environments.Production, "owner", "actor")]
+        [TestCase(Environments.Development, "other", "actor")]
+        [TestCase(Environments.Development, "owner", null)]
+        public async Task ForgeRejectsInvalidAuthorityBeforeCatalogAccess(Environments environment, string organization, string actorId)
+        {
+            var config = new Mock<IAppConfig>();
+            config.SetupGet(c => c.Environment).Returns(environment);
+            config.SetupGet(c => c.SystemOwnerOrg).Returns(EntityHeader.Create("owner", "Owner"));
+            var actors = new Mock<ISystemUsers>();
+            if (actorId != null) actors.SetupGet(x => x.HostUser).Returns(EntityHeader.Create(actorId, "Actor"));
+            var scenarios = new Mock<IAppUserTestingDslRepo>(MockBehavior.Strict);
+            var manager = CreateManager(scenarios.Object, Mock.Of<IUserManager>(), Mock.Of<IUserRegistrationManager>(), config.Object);
+            var result = await manager.BuildAdmittedForgePlanAsync("scenario", EntityHeader.Create(organization, "Org"), actors.Object);
+            Assert.That(result.Errors[0].ErrorCode, Is.EqualTo("auth_plan_seed_authorization_failed"));
+            scenarios.VerifyNoOtherCalls();
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task OnlyAdmittedForgeUsesCanonicalSeedAuditBeforePasswordWork(bool admitted)
+        {
+            var org = EntityHeader.Create("owner", "Owner");
+            var actor = EntityHeader.Create("actor", "Actor");
+            var config = new Mock<IAppConfig>();
+            config.SetupGet(c => c.Environment).Returns(Environments.Development);
+            config.SetupGet(c => c.SystemOwnerOrg).Returns(org);
+            var actors = new Mock<ISystemUsers>();
+            actors.SetupGet(x => x.HostUser).Returns(actor);
+            var scenario = new AppUserTestScenario { AuthView = EntityHeader.Create("view", "View"), ActionFinder = "submit" };
+            scenario.PreConditions.HasPassword = EntityHeader<SetCondition>.Create(SetCondition.Set);
+            var scenarios = new Mock<IAppUserTestingDslRepo>();
+            scenarios.Setup(x => x.GetByIdAsync("scenario")).ReturnsAsync(scenario);
+            var views = new Mock<IAuthViewRepo>();
+            views.Setup(x => x.GetByIdAsync("view")).ReturnsAsync(new AuthView { ViewId = "app.login", RouteId = "login", WebRoute = "/login" });
+            var accounts = new Mock<IAppUserRepo>();
+            var seed = new AppUser { Id = TestUserSeed.User.Id };
+            accounts.Setup(x => x.FindByIdAsync(seed.Id)).ReturnsAsync(seed);
+            var security = new Mock<ISecurity>();
+            security.Setup(x => x.AuthorizeAsync(seed, AuthorizeResult.AuthorizeActions.Update, actor, org, null)).ThrowsAsync(new UnauthorizedAccessException());
+            var users = new Mock<IUserManager>();
+            users.Setup(x => x.GeneratePasswordResetTokenAsync(seed)).ReturnsAsync("fixture");
+            users.Setup(x => x.ResetPasswordAsync(seed, "fixture", It.IsAny<string>())).ReturnsAsync(InvokeResult.FromError("fixture rejection"));
+            var manager = CreateManager(scenarios.Object, users.Object, Mock.Of<IUserRegistrationManager>(), config.Object, security.Object, accounts.Object, views.Object);
+            var result = admitted ? await manager.BuildAdmittedForgePlanAsync("scenario", org, actors.Object)
+                : await manager.BuildRunnerPlanAsync("scenario", true, org, actor);
+            Assert.That(result.Errors[0].ErrorCode, Is.EqualTo(admitted ? "auth_plan_seed_password_failed" : "auth_plan_seed_authorization_failed"));
+            security.Verify(x => x.AuthorizeAsync(actor, org, typeof(AppUser), Actions.Update, seed.Id), admitted ? Times.Once() : Times.Never());
+            users.Verify(x => x.GeneratePasswordResetTokenAsync(seed), admitted ? Times.Once() : Times.Never());
         }
 
         [Test]
