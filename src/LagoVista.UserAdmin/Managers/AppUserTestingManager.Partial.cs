@@ -82,7 +82,23 @@ namespace LagoVista.UserAdmin.Managers
             if (String.IsNullOrEmpty(authView.ViewId)) return InvokeResult<AuthRunnerPlan>.FromError("MissingViewId", "AuthView.ViewId is required.");
             if (String.IsNullOrEmpty(actionFinder)) return InvokeResult<AuthRunnerPlan>.FromError("MissingActionFinder", $"Scenario action '{scenario.ActionId ?? scenario.Action?.Text ?? scenario.Action?.Id ?? "(null)"}' does not provide a usable finder.");
 
-            foreach (var input in scenario.Inputs ?? new List<AppUserTestSettingsValue>())
+            var inputs = scenario.Inputs?.ToList() ?? new List<AppUserTestSettingsValue>();
+            // Previously imported rejection scenarios assumed a remembered email.
+            // Supply it locally for the isolated browser until the catalog is refreshed.
+            if (admittedForge && String.Equals(scenarioId, "213F2A0A8D7462860F23214AD0EF8B8A", StringComparison.OrdinalIgnoreCase) &&
+                authView.ViewId == "auth.continue.email.password" && inputs.Count == 1 &&
+                inputs[0].Value == "user.invalid-password")
+            {
+                var email = authView.Fields?.FirstOrDefault(field =>
+                    field.Finder == ToTestIdFinder("field:email") || field.Finder == "[data-testid='field:email']");
+                inputs.Insert(0, new AppUserTestSettingsValue
+                {
+                    Name = "Email", Finder = email?.Finder ?? ToTestIdFinder("field:email"),
+                    ValueType = "string", Required = true, Value = "user.email"
+                });
+            }
+
+            foreach (var input in inputs)
             {
                 if (String.IsNullOrEmpty(input.Finder)) return InvokeResult<AuthRunnerPlan>.FromError("MissingInputFinder", $"Input '{input.Name}' is missing Finder.");
 
@@ -114,7 +130,7 @@ namespace LagoVista.UserAdmin.Managers
             if (String.IsNullOrWhiteSpace(credentials.InvalidPassword) && !String.IsNullOrWhiteSpace(credentials.Password)) credentials.InvalidPassword = credentials.Password + "XYZ";
 
             var preparedInputs = new List<AuthRunnerInput>();
-            foreach (var input in scenario.Inputs ?? new List<AppUserTestSettingsValue>())
+            foreach (var input in inputs)
             {
                 var preparedValue = ResolvePreparedInputValue(input.Value, credentials);
                 if (!String.IsNullOrWhiteSpace(preparedValue) && preparedValue.IndexOf("user.", StringComparison.OrdinalIgnoreCase) >= 0)

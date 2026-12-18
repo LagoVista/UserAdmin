@@ -124,6 +124,51 @@ namespace LagoVista.UserAdmin.Auth.Tests
             users.Verify(x => x.GeneratePasswordResetTokenAsync(seed), admitted ? Times.Once() : Times.Never());
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task RejectionPlanProvidesEmailBeforeInvalidPasswordWithoutChangingCatalog(bool hasEmail)
+        {
+            const string id = "213F2A0A8D7462860F23214AD0EF8B8A";
+            const string email = "[data-testid='field:email']";
+            const string password = "[data-testid='field:password']";
+            var org = EntityHeader.Create("owner", "Owner");
+            var config = new Mock<IAppConfig>();
+            config.SetupGet(c => c.Environment).Returns(Environments.Development);
+            config.SetupGet(c => c.SystemOwnerOrg).Returns(org);
+            var actors = new Mock<ISystemUsers>();
+            actors.SetupGet(x => x.HostUser).Returns(EntityHeader.Create("actor", "Actor"));
+            var scenario = new AppUserTestScenario { Id = id, Name = "Rejection", AuthView = EntityHeader.Create("view", "View"), ActionFinder = "action:sign-in" };
+            scenario.PreConditions.HasPassword = EntityHeader<SetCondition>.Create(SetCondition.Set);
+            if (hasEmail)
+                scenario.Inputs.Add(new AppUserTestSettingsValue { Finder = email, Value = "user.email", ValueType = "string", Required = true });
+            scenario.Inputs.Add(new AppUserTestSettingsValue { Finder = password, Value = "user.invalid-password", ValueType = "secret-reference" });
+            var scenarios = new Mock<IAppUserTestingDslRepo>();
+            scenarios.Setup(x => x.GetByIdAsync(id)).ReturnsAsync(scenario);
+            var view = new AuthView { ViewId = "auth.continue.email.password", RouteId = "login", WebRoute = "/login" };
+            view.Fields.Add(new AuthViewField { Finder = email, FieldType = "email-input", Required = true });
+            view.Fields.Add(new AuthViewField { Finder = password, FieldType = "password-input" });
+            var views = new Mock<IAuthViewRepo>();
+            views.Setup(x => x.GetByIdAsync("view")).ReturnsAsync(view);
+            var accounts = new Mock<IAppUserRepo>();
+            var seed = new AppUser { Id = TestUserSeed.User.Id, Email = TestUserSeed.Email };
+            accounts.Setup(x => x.FindByIdAsync(seed.Id)).ReturnsAsync(seed);
+            var users = new Mock<IUserManager>();
+            users.Setup(x => x.GeneratePasswordResetTokenAsync(seed)).ReturnsAsync("fixture");
+            users.Setup(x => x.ResetPasswordAsync(seed, "fixture", It.IsAny<string>())).ReturnsAsync(InvokeResult.Success);
+            var manager = CreateManager(scenarios.Object, users.Object, Mock.Of<IUserRegistrationManager>(), config.Object,
+                accounts: accounts.Object, views: views.Object);
+            var result = await manager.BuildAdmittedForgePlanAsync(id, org, actors.Object);
+            Assert.That(result.Successful, Is.True, result.ErrorMessage);
+            var plan = result.Result;
+            Assert.That(plan.Inputs.Count, Is.EqualTo(2));
+            Assert.That(plan.Inputs[0].Finder, Is.EqualTo(email));
+            Assert.That(plan.Inputs[0].Value == TestUserSeed.Email, Is.True);
+            Assert.That(plan.Inputs[1].Finder, Is.EqualTo(password));
+            Assert.That(plan.Inputs[1].Value == plan.UserCredentials.InvalidPassword, Is.True);
+            Assert.That(plan.Inputs[1].Value != plan.UserCredentials.Password, Is.True);
+            Assert.That(scenario.Inputs.Count, Is.EqualTo(hasEmail ? 2 : 1));
+        }
+
         [Test]
         public async Task HeadlessCatalogExceptionReturnsOnlySafeStageCode()
         {
