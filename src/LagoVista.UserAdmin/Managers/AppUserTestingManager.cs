@@ -531,6 +531,24 @@ namespace LagoVista.UserAdmin.Managers
 
         /* Run Persistence */
 
+        /// <summary>Verify the seeded browser test without storing a second run or copying artifacts.
+        /// Forge retains the detailed result in its own expiring evidence domain.</summary>
+        public async Task<InvokeResult> VerifyTestRunAsync(AppUserTestRun run, EntityHeader org, EntityHeader user)
+        {
+            await AuthorizeAsync(user, org, typeof(AppUserTestRun), Actions.Create);
+            if (run?.TestScenario == null || String.IsNullOrWhiteSpace(run.TestScenario.Id))
+                return InvokeResult.FromError("Authentication scenario required.", "auth_verification_invalid");
+            var scenario = await _testScenarioRepo.GetByIdAsync(run.TestScenario.Id);
+            if (scenario == null)
+                return InvokeResult.FromError("Authentication scenario not found.", "auth_verification_invalid");
+            // Never trust caller-supplied verification or write the resulting user snapshot.
+            run.Verification = null;
+            await VerifyCompletedRunAsync(run, scenario, org, user);
+            return run.Status == TestRunStatus.Failed
+                ? InvokeResult.FromError("Authentication scenario verification failed.", "auth_verification_failed")
+                : InvokeResult.Success;
+        }
+
         public async Task<InvokeResult> AddTestRunAsync(AppUserTestRun run, List<ArtifactFlie> files, EntityHeader org, EntityHeader user)
         {
             await AuthorizeAsync(user, org, typeof(AppUserTestRun), Actions.Create);

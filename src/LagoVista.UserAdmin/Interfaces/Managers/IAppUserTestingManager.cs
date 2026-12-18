@@ -69,6 +69,7 @@ namespace LagoVista.UserAdmin.Interfaces.Managers
         #region Run Persistence
 
         Task<InvokeResult> AddTestRunAsync(AppUserTestRun run, List<ArtifactFlie> files, EntityHeader org, EntityHeader user);
+        Task<InvokeResult> VerifyTestRunAsync(AppUserTestRun run, EntityHeader org, EntityHeader user);
         
         Task<ListResponse<AppUserTestRunSummary>> GetTestRunsAsync(ListRequest request, EntityHeader org, EntityHeader user);
         Task<AppUserTestRun> GetTestRunAsync(string runId, EntityHeader org, EntityHeader user);
