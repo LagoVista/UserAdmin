@@ -176,7 +176,7 @@ namespace LagoVista.AspNetCore.Identity.Managers
             }
             else
             {
-                await LogEntityActionAsync(user.Id, typeof(AppUser).Name, "FailedAttemptToResetPassword", user.CurrentOrganization.ToEntityHeader(), user.ToEntityHeader());
+                await LogEntityActionAsync(user.Id, typeof(AppUser).Name, "FailedAttemptToResetPassword", user.CurrentOrganization?.ToEntityHeader(), user.ToEntityHeader());
                 await _authLogManager.AddAsync(UserAdmin.Models.Security.AuthLogTypes.ResetPasswordFailed, user, extras: result.Errors.First().Description);
             }
 

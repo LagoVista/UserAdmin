@@ -12,16 +12,41 @@ namespace LagoVista.UserAdmin.Managers
     {
         public async Task<InvokeResult<AuthRunnerPlan>> BuildRunnerPlanAsync(string scenarioId, bool headless, EntityHeader org, EntityHeader user)
         {
+            var stage = "auth_plan_definition_invalid";
+            try
+            {
+                var result = await BuildRunnerPlanCoreAsync(scenarioId, headless, org, user, value => stage = value);
+                if (headless && !result.Successful)
+                {
+                    _adminLogger.Trace($"Headless auth preparation rejected at {stage}.");
+                    return InvokeResult<AuthRunnerPlan>.FromError("UserAdmin preparation stage rejected the scenario.", stage);
+                }
+
+                return result;
+            }
+            catch (Exception ex) when (headless && !(ex is OperationCanceledException))
+            {
+                _adminLogger.Trace($"Headless auth preparation failed at {stage}; exception type {ex.GetType().Name}.");
+                return InvokeResult<AuthRunnerPlan>.FromError("UserAdmin preparation stage failed.", stage);
+            }
+        }
+
+        private async Task<InvokeResult<AuthRunnerPlan>> BuildRunnerPlanCoreAsync(string scenarioId, bool headless, EntityHeader org, EntityHeader user, Action<string> reportStage)
+        {
             if (String.IsNullOrEmpty(scenarioId)) return InvokeResult<AuthRunnerPlan>.FromError("MissingScenarioId", "scenarioId is required.");
 
+            reportStage("auth_plan_catalog_failed");
             var scenario = await _testScenarioRepo.GetByIdAsync(scenarioId);
             if (scenario == null) return InvokeResult<AuthRunnerPlan>.FromError("ScenarioNotFound", $"Scenario '{scenarioId}' not found.");
 
+            reportStage("auth_plan_scenario_authorization_failed");
             await AuthorizeOrgAccessAsync(user, org, typeof(AppUserTestScenario), Actions.Read);
+            reportStage("auth_plan_definition_invalid");
 
             if (scenario.AuthView == null || String.IsNullOrEmpty(scenario.AuthView.Id))
                 return InvokeResult<AuthRunnerPlan>.FromError("MissingAuthView", "Scenario.AuthView is required.");
 
+            reportStage("auth_plan_view_catalog_failed");
             var authView = await _authViewRepo.GetByIdAsync(scenario.AuthView.Id);
             if (authView == null) return InvokeResult<AuthRunnerPlan>.FromError("AuthViewNotFound", $"AuthView '{scenario.AuthView.Id}' not found.");
 
@@ -33,6 +58,7 @@ namespace LagoVista.UserAdmin.Managers
                 expectedCanonicalViewId = expectedView?.ViewId;
             }
 
+            reportStage("auth_plan_definition_invalid");
             var selectedAction = ResolveAction(authView, scenario.ActionId, scenario.ActionFinder, scenario.Action);
             var actionFinder = selectedAction?.Finder ?? ToTestIdFinder(scenario.ActionFinder ?? scenario.Action?.Text);
 
@@ -58,13 +84,15 @@ namespace LagoVista.UserAdmin.Managers
 
             // State setup is a server responsibility. Do it before constructing inputs so every
             // symbolic canonical value can be converted into a concrete value for the runner.
-            var credentialsResult = await ApplySetupAsync(scenarioId, org, user);
+            var credentialsResult = await ApplySetupAsync(scenarioId, org, user, reportStage);
             if (!credentialsResult.Successful) return credentialsResult.ToInvokeResult<AuthRunnerPlan>();
             var credentials = credentialsResult.Result ?? new TestUserCredentials();
 
+            reportStage("auth_plan_totp_setup_failed");
             var totpSetupResult = await ApplyTotpSetupAsync(scenario, credentials, org, user);
             if (!totpSetupResult.Successful) return totpSetupResult.ToInvokeResult<AuthRunnerPlan>();
 
+            reportStage("auth_plan_projection_failed");
             // The canonical test identity remains useful even for scenarios that deliberately
             // remove or omit the user record. Do not make the UI runner infer it locally.
             if (String.IsNullOrWhiteSpace(credentials.EmailAddress)) credentials.EmailAddress = TestUserSeed.Email;

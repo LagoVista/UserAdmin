@@ -90,7 +90,8 @@ namespace LagoVista.UserAdmin.Managers
         {
             var newPwd = $"test!{Guid.NewGuid().ToId()}1234";
             var token = await _userManager.GeneratePasswordResetTokenAsync(user);
-            await _userManager.ResetPasswordAsync(user, token, newPwd);
+            var resetResult = await _userManager.ResetPasswordAsync(user, token, newPwd);
+            if (!resetResult.Successful) return resetResult;
             credentials.EmailAddress = user.Email;
             credentials.Password = newPwd;
             credentials.InvalidPassword = $"invalid!{Guid.NewGuid().ToId()}9876";
@@ -156,8 +157,12 @@ namespace LagoVista.UserAdmin.Managers
             credentials.EmailVerificationCode = code;
         }
 
-        public async Task<InvokeResult<TestUserCredentials>> ApplySetupAsync(string testSceanrioId, EntityHeader org, EntityHeader user)
+        public Task<InvokeResult<TestUserCredentials>> ApplySetupAsync(string testSceanrioId, EntityHeader org, EntityHeader user)
+            => ApplySetupAsync(testSceanrioId, org, user, _ => { });
+
+        private async Task<InvokeResult<TestUserCredentials>> ApplySetupAsync(string testSceanrioId, EntityHeader org, EntityHeader user, Action<string> reportStage)
         {
+            reportStage("auth_plan_definition_invalid");
             var scanario = await _testScenarioRepo.GetByIdAsync(testSceanrioId);
             _adminLogger.Trace($"{this.Tag()} Applying test user setup for scenario: {scanario.Name}");
 
@@ -167,17 +172,21 @@ namespace LagoVista.UserAdmin.Managers
 
             var timeStamp = DateTime.UtcNow.ToJSONString();
 
+            reportStage("auth_plan_seed_lookup_failed");
             var devTestUser = await _appUserRepo.FindByEmailAsync(TestUserSeed.Email);
             if (devTestUser != null && devTestUser.Id != TestUserSeed.User.Id)
             {
+                reportStage("auth_plan_seed_state_failed");
                 _adminLogger.Trace($"{this.Tag()} Test user already exists but has a different ID, likely created by OAuth deleting before applying setup.");
                 await _appUserManager.DeleteUserAsync(devTestUser.Id, org, user, false);
                 _adminLogger.Trace($"{this.Tag()} Test user deleted.");
             }
 
+            reportStage("auth_plan_seed_lookup_failed");
             var testUser = await _appUserRepo.FindByIdAsync(TestUserSeed.User.Id);
             if (preconditions.EnsureUserExists.Value == SetCondition.NotSet)
             {
+                reportStage("auth_plan_seed_state_failed");
                 _adminLogger.Trace($"{this.Tag()} User Should Not Exist");
 
                 var gitHubUser = await _appUserRepo.GetUserByExternalLoginAsync(ExternalLoginTypes.GitHub, "sloauth");
@@ -212,6 +221,7 @@ namespace LagoVista.UserAdmin.Managers
 
             if (testUser == null)
             {
+                reportStage("auth_plan_seed_create_failed");
                 _adminLogger.Trace($"{this.Tag()} User Should Exist - It Didn't");
                 var registration = new Models.DTOs.RegisterUser()
                 {
@@ -237,7 +247,7 @@ namespace LagoVista.UserAdmin.Managers
                     };
                 }
 
-                var result = await _userRegistrationManager.CreateUserAsync(registration, externalLogin: externalLogin, userId: TestUserSeed.User.Id);
+                var result = await _userRegistrationManager.CreateUserAsync(registration, autoLogin: false, externalLogin: externalLogin, userId: TestUserSeed.User.Id);
 
                 if (!result.Successful)
                 {
@@ -250,6 +260,7 @@ namespace LagoVista.UserAdmin.Managers
                 testUser = result.Result.AppUser;
             }
 
+            reportStage("auth_plan_seed_state_failed");
             testUser.VerifyEmailSentTimeStamp = null;
 
             if (preconditions.EmailConfirmed.Value != SetCondition.DontCare) testUser.EmailConfirmed = preconditions.EmailConfirmed.Value == SetCondition.Set;
@@ -358,6 +369,7 @@ namespace LagoVista.UserAdmin.Managers
             }
 
 
+            reportStage("auth_plan_seed_credentials_failed");
             var userCredentials = new TestUserCredentials();
 
             if (preconditions.HasPasskey.Value == SetCondition.Set)
@@ -395,7 +407,7 @@ namespace LagoVista.UserAdmin.Managers
                 userCredentials.UserId = testUser.Id;
                 userCredentials.EmailConfirmationToken = token;
                 testUser.VerifyEmailSentTimeStamp = timeStamp;
-                _adminLogger.Trace($"{this.Tag()} Set EmailConfirmationToken {token} on userCredentials.");
+                _adminLogger.Trace($"{this.Tag()} Set email confirmation token on userCredentials.");
             }
             else
             {
@@ -428,9 +440,12 @@ namespace LagoVista.UserAdmin.Managers
 
             if (preconditions.HasPassword.Value == SetCondition.Set)
             {
-                await SetTestUserCredentials(testUser, userCredentials);
+                reportStage("auth_plan_seed_password_failed");
+                var passwordResult = await SetTestUserCredentials(testUser, userCredentials);
+                if (!passwordResult.Successful) return passwordResult.ToInvokeResult<TestUserCredentials>();
             }
 
+            reportStage("auth_plan_seed_credentials_failed");
             if (preconditions.PasswordResetAuthority.Value == SetCondition.Set)
             {
                 userCredentials.PasswordResetToken = await _userManager.GeneratePasswordResetTokenAsync(testUser);
@@ -440,7 +455,9 @@ namespace LagoVista.UserAdmin.Managers
             await ApplyEmailVerificationCodeSetupAsync(testUser, preconditions.EmailVerificationCode, userCredentials);
 
             _adminLogger.Trace($"{this.Tag()} Updated user with preconditions.");   
+            reportStage("auth_plan_seed_authorization_failed");
             await AuthorizeAsync(testUser, AuthorizeResult.AuthorizeActions.Update, user, org);
+            reportStage("auth_plan_seed_write_failed");
             await _appUserRepo.UpdateAsync(testUser);
 
             return InvokeResult<TestUserCredentials>.Create(userCredentials);
