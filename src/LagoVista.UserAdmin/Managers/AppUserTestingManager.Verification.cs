@@ -188,6 +188,28 @@ namespace LagoVista.UserAdmin.Managers
             return review;
         }
 
+        // Repeat the sign-in manager's lookup only for an admitted DEV fixture.
+        // This describes current routing, not proof that a log was written.
+        private async Task<string> DescribePasswordLookupAsync(EntityHeader org)
+        {
+            try
+            {
+                var account = await _userManager.FindByNameAsync(TestUserSeed.Email);
+                if (account == null) return "auth_lookup_login_missing";
+                if (account.Id != TestUserSeed.User.Id) return "auth_lookup_login_mismatch";
+
+                var destination = account.CurrentOrganization?.Id.Value;
+                if (String.IsNullOrWhiteSpace(destination) || destination == "?" || destination == "anonymous")
+                    return "auth_lookup_login_anonymous";
+
+                return destination == org.Id ? "auth_lookup_login_org" : "auth_lookup_login_other";
+            }
+            catch (Exception ex) when (!(ex is OperationCanceledException))
+            {
+                return "auth_lookup_login_error";
+            }
+        }
+
         private async Task VerifyCompletedRunAsync(AppUserTestRun run, AppUserTestScenario scenario, EntityHeader org, EntityHeader user, List<string> codes = null)
         {
             run.Verification ??= new TestRunVerification();
@@ -237,6 +259,13 @@ namespace LagoVista.UserAdmin.Managers
                 {
                     codes.Add("auth_lookup_exhausted");
                     codes.AddRange(lookup);
+                    var review = run.Verification.AuthLogReview;
+                    if (review.ExpectedEventsMissing.Contains(nameof(AuthLogTypes.PasswordAuthenticationFailed), StringComparer.OrdinalIgnoreCase))
+                    {
+                        if (review.ObservedEvents.Contains(nameof(AuthLogTypes.PasswordAuthUserNotFound), StringComparer.OrdinalIgnoreCase))
+                            codes.Add("auth_lookup_user_not_found");
+                        codes.Add(await DescribePasswordLookupAsync(org));
+                    }
                 }
             }
             catch (Exception ex) when (codes != null && !(ex is OperationCanceledException))

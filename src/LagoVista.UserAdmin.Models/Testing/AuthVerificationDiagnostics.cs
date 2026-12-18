@@ -9,6 +9,13 @@ namespace LagoVista.UserAdmin.Models.Testing
     {
         private static readonly Dictionary<string, string> Messages = new Dictionary<string, string>
         {
+            ["auth_lookup_user_not_found"] = "PasswordAuthUserNotFound was recorded during the run. The login did not reach password verification.",
+            ["auth_lookup_login_missing"] = "The post-run sign-in lookup could not find the synthetic account.",
+            ["auth_lookup_login_mismatch"] = "The post-run sign-in lookup resolved a different account. No additional logs were queried.",
+            ["auth_lookup_login_error"] = "The post-run sign-in lookup threw an exception.",
+            ["auth_lookup_login_anonymous"] = "The post-run lookup matched the synthetic account. Its current failure log destination is the anonymous partition.",
+            ["auth_lookup_login_org"] = "The post-run lookup matched the synthetic account. Its current failure log destination is the admitted organization.",
+            ["auth_lookup_login_other"] = "The post-run lookup matched the synthetic account. Its current failure log destination is outside the authorized partitions and was not queried.",
             ["auth_verification_invalid"] = "The verification request did not match the admitted scenario.",
             ["auth_verification_failed"] = "UserAdmin server verification failed.",
             ["auth_verification_transport_failed"] = "Forge could not complete the signed verification request.",

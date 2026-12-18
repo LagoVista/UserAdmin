@@ -35,6 +35,51 @@ namespace LagoVista.UserAdmin.Auth.Tests
                 config ?? Mock.Of<IAppConfig>());
         }
 
+        [TestCase("missing", "auth_lookup_login_missing")]
+        [TestCase("different", "auth_lookup_login_mismatch")]
+        [TestCase("matched", "auth_lookup_login_anonymous")]
+        [TestCase("error", "auth_lookup_login_error")]
+        public async Task MissingPasswordFailureKeepsOriginalFailureAndReportsOnlySafeLookupState(string state, string expected)
+        {
+            var org = EntityHeader.Create("owner", "Owner");
+            var actor = EntityHeader.Create("actor", "Actor");
+            var config = new Mock<IAppConfig>();
+            config.SetupGet(x => x.Environment).Returns(Environments.Development);
+            config.SetupGet(x => x.SystemOwnerOrg).Returns(org);
+            var actors = new Mock<ISystemUsers>();
+            actors.SetupGet(x => x.HostUser).Returns(actor);
+            var scenario = new AppUserTestScenario();
+            scenario.ExpectedAuthLogEvents.Add("PasswordAuthenticationFailed");
+            var scenarios = new Mock<IAppUserTestingDslRepo>();
+            scenarios.Setup(x => x.GetByIdAsync("scenario")).ReturnsAsync(scenario);
+            var users = new Mock<IUserManager>();
+            var lookup = users.Setup(x => x.FindByNameAsync(TestUserSeed.Email));
+            if (state == "error") lookup.ThrowsAsync(new InvalidOperationException("private-value"));
+            else lookup.ReturnsAsync(state == "missing" ? null : new AppUser
+            {
+                Id = state == "different" ? "private-value" : TestUserSeed.User.Id
+            });
+            var logs = new Mock<IAuthenticationLogManager>(MockBehavior.Strict);
+            var empty = ListResponse<AuthenticationLog>.Create(Array.Empty<AuthenticationLog>(), new ListRequest());
+            logs.Setup(x => x.GetForUserIdAsync(TestUserSeed.User.Id, It.IsAny<ListRequest>(),
+                It.Is<EntityHeader>(h => h.Id == "anonymous" || h.Id == org.Id), actor)).ReturnsAsync(empty);
+            logs.Setup(x => x.GetForUserNameAsync(TestUserSeed.Email.ToLowerInvariant(), It.IsAny<ListRequest>(), org, actor)).ReturnsAsync(empty);
+            var unknown = new AuthenticationLog(AuthLogTypes.PasswordAuthUserNotFound);
+            logs.Setup(x => x.GetForUserNameAsync(TestUserSeed.Email.ToLowerInvariant(), It.IsAny<ListRequest>(),
+                It.Is<EntityHeader>(h => h.Id == "anonymous"), actor))
+                .ReturnsAsync(ListResponse<AuthenticationLog>.Create(new[] { unknown }, new ListRequest()));
+            var manager = CreateManager(scenarios.Object, users.Object, Mock.Of<IUserRegistrationManager>(), config.Object, logs: logs.Object);
+            var run = new AppUserTestRun { TestScenario = EntityHeader.Create("scenario", "Scenario"), Status = TestRunStatus.Passed,
+                Started = DateTime.UtcNow.AddSeconds(-2).ToString("O"), Finished = DateTime.UtcNow.ToString("O") };
+            var result = await manager.VerifyAdmittedForgeRunAsync(run, org, actors.Object);
+            Assert.That(result.Successful, Is.False);
+            Assert.That(result.Errors[0].ErrorCode, Is.EqualTo("auth_verification_password_failed_missing"));
+            Assert.That(result.Errors, Has.Some.Property("ErrorCode").EqualTo("auth_lookup_user_not_found"));
+            Assert.That(result.Errors, Has.Some.Property("ErrorCode").EqualTo(expected));
+            foreach (var error in result.Errors) Assert.That(error.Message, Does.Not.Contain("private-value"));
+            users.Verify(x => x.FindByNameAsync(TestUserSeed.Email), Times.Once());
+        }
+
         [TestCase(true, false)]
         [TestCase(false, false)]
         [TestCase(true, true)]
