@@ -38,10 +38,12 @@ namespace LagoVista.UserAdmin.Auth.Tests
         [TestCase("missing", "auth_lookup_login_missing")]
         [TestCase("different", "auth_lookup_login_mismatch")]
         [TestCase("matched", "auth_lookup_login_anonymous")]
+        [TestCase("owner", "auth_lookup_login_org")]
+        [TestCase("other", "auth_lookup_login_other")]
         [TestCase("error", "auth_lookup_login_error")]
         public async Task MissingPasswordFailureKeepsOriginalFailureAndReportsOnlySafeLookupState(string state, string expected)
         {
-            var org = EntityHeader.Create("owner", "Owner");
+            var org = EntityHeader.Create(TestUserSeed.Org1.Id, "Owner");
             var actor = EntityHeader.Create("actor", "Actor");
             var config = new Mock<IAppConfig>();
             config.SetupGet(x => x.Environment).Returns(Environments.Development);
@@ -57,7 +59,10 @@ namespace LagoVista.UserAdmin.Auth.Tests
             if (state == "error") lookup.ThrowsAsync(new InvalidOperationException("private-value"));
             else lookup.ReturnsAsync(state == "missing" ? null : new AppUser
             {
-                Id = state == "different" ? "private-value" : TestUserSeed.User.Id
+                Id = state == "different" ? "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" : TestUserSeed.User.Id,
+                CurrentOrganization = state == "owner" || state == "other"
+                    ? new LagoVista.UserAdmin.Models.Orgs.OrganizationSummary { Id = state == "owner" ? TestUserSeed.Org1.Id : "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB" }
+                    : null
             });
             var logs = new Mock<IAuthenticationLogManager>(MockBehavior.Strict);
             var empty = ListResponse<AuthenticationLog>.Create(Array.Empty<AuthenticationLog>(), new ListRequest());
