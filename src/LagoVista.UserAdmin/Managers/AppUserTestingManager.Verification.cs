@@ -116,7 +116,7 @@ namespace LagoVista.UserAdmin.Managers
             return fallback;
         }
 
-        private async Task<List<string>> LoadObservedAuthEventsAsync(AppUserTestRun run, EntityHeader org, EntityHeader user, bool admittedForge)
+        private async Task<List<string>> LoadObservedAuthEventsAsync(AppUserTestRun run, EntityHeader org, EntityHeader user, bool admittedForge, List<string> lookup)
         {
             var fromUtc = ParseRunTime(run.Started, DateTime.UtcNow.AddMinutes(-5)).AddSeconds(-5);
             var toUtc = ParseRunTime(run.Finished, DateTime.UtcNow).AddSeconds(5);
@@ -135,13 +135,28 @@ namespace LagoVista.UserAdmin.Managers
             var logs = new List<AuthenticationLog>();
             foreach (var partition in partitions)
             {
-                var byUserId = await _authLogMgr.GetForUserIdAsync(TestUserSeed.User.Id, request, partition, user);
-                var byUserName = await _authLogMgr.GetForUserNameAsync(TestUserSeed.Email.ToLowerInvariant(), request, partition, user);
-                if (!byUserId.Successful || !byUserName.Successful)
-                    throw new InvalidOperationException("Synthetic authentication log query failed.");
+                var prefix = partition == org ? "auth_lookup_org_" : "auth_lookup_anonymous_";
+                await ReadAsync(prefix + "id_", () => _authLogMgr.GetForUserIdAsync(TestUserSeed.User.Id, request, partition, user));
+                await ReadAsync(prefix + "name_", () => _authLogMgr.GetForUserNameAsync(TestUserSeed.Email.ToLowerInvariant(), request, partition, user));
+            }
 
-                logs.AddRange(byUserId.Model ?? Enumerable.Empty<AuthenticationLog>());
-                logs.AddRange(byUserName.Model ?? Enumerable.Empty<AuthenticationLog>());
+            async Task ReadAsync(string prefix, Func<Task<ListResponse<AuthenticationLog>>> read)
+            {
+                try
+                {
+                    var response = await read();
+                    if (!response.Successful) throw new InvalidOperationException("Synthetic authentication log query failed.");
+                    var rows = (response.Model ?? Enumerable.Empty<AuthenticationLog>()).ToList();
+                    logs.AddRange(rows);
+                    lookup?.Add(prefix + (rows.Count == 0 ? "empty" :
+                        rows.Any(log => log.CreationDate >= fromUtc && log.CreationDate <= toUtc) ? "inside" : "outside"));
+                    if (rows.Count >= 100) lookup?.Add(prefix + "full");
+                }
+                catch (Exception ex) when (lookup != null && !(ex is OperationCanceledException))
+                {
+                    lookup.Add(prefix + "failed");
+                    throw;
+                }
             }
 
             return logs
@@ -152,7 +167,7 @@ namespace LagoVista.UserAdmin.Managers
                 .ToList();
         }
 
-        private async Task<AuthLogReviewSummary> ReviewAuthLogsAsync(AppUserTestRun run, AppUserTestScenario scenario, EntityHeader org, EntityHeader user, bool admittedForge)
+        private async Task<AuthLogReviewSummary> ReviewAuthLogsAsync(AppUserTestRun run, AppUserTestScenario scenario, EntityHeader org, EntityHeader user, List<string> lookup)
         {
             var expected = scenario.ExpectedAuthLogEvents ?? new List<string>();
             var review = new AuthLogReviewSummary
@@ -163,7 +178,8 @@ namespace LagoVista.UserAdmin.Managers
 
             for (var attempt = 0; attempt < 5; attempt++)
             {
-                review.ObservedEvents = await LoadObservedAuthEventsAsync(run, org, user, admittedForge);
+                lookup?.Clear();
+                review.ObservedEvents = await LoadObservedAuthEventsAsync(run, org, user, lookup != null, lookup);
                 review.ExpectedEventsMissing = expected.Where(item => !review.ObservedEvents.Contains(item, StringComparer.OrdinalIgnoreCase)).ToList();
                 if (review.ExpectedEventsMissing.Count == 0 || attempt == 4) break;
                 await Task.Delay(250);
@@ -207,20 +223,27 @@ namespace LagoVista.UserAdmin.Managers
                 run.Verification.Errors.Add("Synthetic snapshot failed.");
             }
 
+            var lookup = codes == null ? null : new List<string>();
             try
             {
-                run.Verification.AuthLogReview = await ReviewAuthLogsAsync(run, scenario, org, user, codes != null);
+                run.Verification.AuthLogReview = await ReviewAuthLogsAsync(run, scenario, org, user, lookup);
                 foreach (var missingEvent in run.Verification.AuthLogReview.ExpectedEventsMissing)
                 {
                     codes?.Add(missingEvent == "PasswordAuthenticationStarted" ? "auth_verification_password_started_missing" :
                         missingEvent == "PasswordAuthenticationFailed" ? "auth_verification_password_failed_missing" : "auth_verification_event_missing");
                     run.Verification.Errors.Add($"Expected auth log event '{missingEvent}' was not observed during the run.");
                 }
+                if (codes != null && run.Verification.AuthLogReview.ExpectedEventsMissing.Any())
+                {
+                    codes.Add("auth_lookup_exhausted");
+                    codes.AddRange(lookup);
+                }
             }
             catch (Exception ex) when (codes != null && !(ex is OperationCanceledException))
             {
                 _adminLogger.Trace($"Synthetic authentication log query failed: {ex.GetType().Name}.");
                 codes.Add("auth_verification_log_query_failed");
+                codes.AddRange(lookup);
                 run.Verification.Errors.Add("Synthetic authentication log query failed.");
             }
 

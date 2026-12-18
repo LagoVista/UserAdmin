@@ -39,6 +39,22 @@ namespace LagoVista.UserAdmin.Models.Testing
             ["auth_post_lastmfadatetimeutc"] = "Postcondition failed: LastMfaDateTimeUtc.",
         };
 
+        static AuthVerificationDiagnostics()
+        {
+            foreach (var scope in new[] { "org_id", "org_name", "anonymous_id", "anonymous_name" })
+            {
+                var label = (scope.StartsWith("org_") ? "Organization" : "Anonymous") +
+                    (scope.EndsWith("_id") ? " partition by user ID" : " partition by username");
+                var prefix = "auth_lookup_" + scope + "_";
+                Messages[prefix + "empty"] = label + " returned no rows.";
+                Messages[prefix + "outside"] = label + " returned rows only outside the run window.";
+                Messages[prefix + "inside"] = label + " returned rows inside the run window.";
+                Messages[prefix + "full"] = label + " reached the 100-row page limit.";
+                Messages[prefix + "failed"] = label + " query failed.";
+            }
+            Messages["auth_lookup_exhausted"] = "Expected events still missing after five reads, 250 ms apart. Final lookup used a five-second margin on each side of the run.";
+        }
+
         public static ErrorMessage Safe(string code)
         {
             if (code == null || !Messages.ContainsKey(code)) code = "auth_verification_failed";
