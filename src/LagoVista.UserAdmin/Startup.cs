@@ -82,7 +82,6 @@ namespace LagoVista.UserAdmin
             services.AddScoped<IOrgInformationSource, OrgInformationSource>();
             services.AddScoped<IOrgIdentityData, OrgIdentityData>();
 
-            services.AddScoped<IAppUserTestingManager, AppUserTestingManager>();
         }
     }
 }

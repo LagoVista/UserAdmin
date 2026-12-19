@@ -15,7 +15,7 @@ using LagoVista.UserAdmin.Interfaces.Repos.Security;
 using LagoVista.UserAdmin.Interfaces.Repos.Users;
 using LagoVista.UserAdmin.Models.Auth;
 using LagoVista.UserAdmin.Models.DTOs;
-using LagoVista.UserAdmin.Models.Testing;
+
 using LagoVista.UserAdmin.Models.Users;
 using LagoVista.UserAdmin.Resources;
 using LagoVista.UserAdmin.Utils;
@@ -278,8 +278,8 @@ namespace LagoVista.UserAdmin.Managers
                 if (!String.IsNullOrEmpty(defaultUserId))
                 {
                     // Must prealocated user ids for pass key.
-                    if (defaultUserId != TestUserSeed.User.Id && newUser.Source != UserCreationSource.Passkey)
-                        throw new InvalidOperationException("Can only force the user id to the test user id to be used for testing");
+                    if (newUser.Source != UserCreationSource.Passkey)
+                        throw new InvalidOperationException("Only passkey registration may supply a preallocated user ID.");
 
                     appUser.Id = defaultUserId;
                 }

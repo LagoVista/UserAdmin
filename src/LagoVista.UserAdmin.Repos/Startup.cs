@@ -17,7 +17,7 @@ using LagoVista.UserAdmin.Interfaces.REpos.Account;
 using LagoVista.UserAdmin.Managers;
 using LagoVista.UserAdmin.Models.Orgs;
 using LagoVista.UserAdmin.Models.Security;
-using LagoVista.UserAdmin.Models.Testing;
+
 using LagoVista.UserAdmin.Repos.Account;
 using LagoVista.UserAdmin.Repos.Orgs;
 using LagoVista.UserAdmin.Repos.Passkeys;
@@ -158,9 +158,6 @@ namespace LagoVista.UserAdmin.Repos
             services.AddScoped<LegacySecureLinkReader>();
             services.AddScoped<ISecureLinkRepo, SecureLinkRepo>();
             services.AddScoped<IFunctionMapRepo, FunctionMapRepo>();
-            services.AddScoped<IAppUserTestingDslRepo, AppUserTestingDslRepo>();
-            services.AddScoped<IAppUserTestRunRepo, AppUserTestRunRepo>();
-            services.AddScoped<IAuthViewRepo, AuthViewRepo>();
             services.AddScoped<IPendingIdentityRepo, PendingIdentityRepo>();
             services.AddScoped<IAppUserPasskeyCredentialRepo, PasskeyCredentialRepo>();
             services.AddScoped<IPasskeyCredentialIndexRepo, PasskeyCredentialIndexRepo>();
@@ -183,7 +180,6 @@ namespace LagoVista.UserAdmin.Repos
             services.AddScoped<IProvisionalEnvironmentArchiveStore, ProvisionalEnvironmentArchiveStore>();
             services.AddScoped<IProvisionalEnvironmentBillingArchiveRepo, ProvisionalEnvironmentBillingArchiveRepo>();
             services.AddScoped<IProvisionalEnvironmentArchiveAccountingService, ProvisionalEnvironmentArchiveAccountingService>();
-            services.AddTransient<ITestArtifactStorage, TestArtifactStorage>();
             services.AddTransient<IPasskeyChallengeStore, RedisPasskeyChallengeStore>();
             services.AddTransient<IMfaChallengeStore, RedisMfaChallengeStore>();
             services.AddTransient<IMagicLinkAttemptStore, MagicLinkAttemptCacheStore>();
