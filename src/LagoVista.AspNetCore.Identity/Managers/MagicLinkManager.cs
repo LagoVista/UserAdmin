@@ -37,11 +37,11 @@ namespace LagoVista.UserAdmin.Managers
 
         public async Task<InvokeResult> RequestSignInLinkAsync(MagicLinkRequest request, MagicLinkRequestContext context)
         {
-            var result = await RequestSignInLinkAsyncForTesting(request, context);
+            var result = await RequestSignInLinkCoreAsync(request, context);
             return result.ToInvokeResult();
         }
 
-        public async Task<InvokeResult<string>> RequestSignInLinkAsyncForTesting(MagicLinkRequest request, MagicLinkRequestContext context)
+        private async Task<InvokeResult<string>> RequestSignInLinkCoreAsync(MagicLinkRequest request, MagicLinkRequestContext context)
         {
             if (request == null) return InvokeResult<string>.FromError("missing_request");
 

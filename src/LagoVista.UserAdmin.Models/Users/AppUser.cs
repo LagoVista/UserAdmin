@@ -10,7 +10,7 @@ using LagoVista.Core.Models;
 using LagoVista.Core.Validation;
 using LagoVista.UserAdmin.Models.Orgs;
 using LagoVista.UserAdmin.Models.Resources;
-using LagoVista.UserAdmin.Models.Testing;
+
 using Newtonsoft.Json;
 using System;
 using System.Collections.Generic;
@@ -49,7 +49,7 @@ namespace LagoVista.UserAdmin.Models.Users
         ClusterKey: "users", ModelType: EntityDescriptionAttribute.ModelTypes.DomainEntity, Lifecycle: EntityDescriptionAttribute.Lifecycles.DesignTime,
         Sensitivity: EntityDescriptionAttribute.Sensitivities.Confidential, IndexInclude: true, IndexTier: EntityDescriptionAttribute.IndexTiers.Primary,
         IndexPriority: 95, IndexTagsCsv: "userdomain,users,domainentity")]
-    public class AppUser : UserAdminModelBase, IKeyedEntity, INamedEntity, IValidateable, IOwnedEntity, ISummaryFactory, IFormDescriptor, IFormDescriptorCol2, IAppUserAuthTenantState
+    public class AppUser : UserAdminModelBase, IKeyedEntity, INamedEntity, IValidateable, IOwnedEntity, ISummaryFactory, IFormDescriptor, IFormDescriptorCol2
     {
         public const string LoginType_DeviceOwner = "deviceowner";
         public const string LoginType_AppUser = "appuser";

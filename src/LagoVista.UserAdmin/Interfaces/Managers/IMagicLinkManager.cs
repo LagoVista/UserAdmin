@@ -14,7 +14,6 @@ namespace LagoVista.UserAdmin.Interfaces.REpos.Account
         Task<InvokeResult> RequestSignInLinkAsync(MagicLinkRequest request, MagicLinkRequestContext context);
         // Server-only: welcome a real registered customer, never a provisional identity.
         Task<InvokeResult> RequestCustomerWelcomeAsync(string appUserId, string referringTrexel, string activeTrexel, MagicLinkRequestContext context);
-        Task<InvokeResult<string>> RequestSignInLinkAsyncForTesting(MagicLinkRequest request, MagicLinkRequestContext context);
         Task<InvokeResult<AuthenticationResponse>> ConsumeAsync(string code, MagicLinkConsumeContext context);
         Task<InvokeResult<AppUser>> ExchangeAsync(string exchangeCode, MagicLinkExchangeContext context);
     }
