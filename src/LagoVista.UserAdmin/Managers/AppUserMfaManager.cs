@@ -488,7 +488,7 @@ public async Task<InvokeResult> DisableMfaAsync(string userId, EntityHeader org,
                 var expected = totpGen.ComputeTotp(candidateTime.UtcDateTime);
                 if (String.Equals(expected, totp, StringComparison.Ordinal)) return InvokeResult<long>.Create(candidateStep);
        
-                _logger.Trace($"{this.Tag()} - {offset} - Invalid TOP Code - {totp} for secret {expected} - {nowSeconds}");
+                _logger.Trace($"{this.Tag()} - {offset} - TOTP candidate did not match.");
             }
 
             return InvokeResult<long>.FromError("Sorry, you have entered an invalid code. Please try again.");
