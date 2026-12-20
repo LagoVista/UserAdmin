@@ -29,7 +29,7 @@ using LagoVistaSignInManager = LagoVista.AspNetCore.Identity.Managers.SignInMana
 namespace LagoVista.UserAdmin.Auth.Tests
 {
     [TestFixture]
-    [Category("Integration")]
+    [Category("AuthFlowProof")] // Deterministic in-process flow/handler/manager checks; no external service required.
     public class PasswordLoginFlowIntegrationTests
     {
         private const string SuccessEvidence = "auth|auth.test-binding.password-sign-in|auth.flow.password-sign-in|auth.transition.password-sign-in.success";
@@ -43,6 +43,7 @@ namespace LagoVista.UserAdmin.Auth.Tests
         [Test]
         [Property("AptixEvidence", RejectedEvidence)]
         [Property("AptixAuthEvents", UserNotFoundEvents)]
+        [Property("AptixScenarioKey", "auth.scenario.password-sign-in.password-entry-sign-in-rejected")]
         public async Task UserNotFound_Should_ReturnSamePublicRejection_And_RecordStartedThenUserNotFound()
         {
             var harness = CreateHarness();
@@ -59,11 +60,13 @@ namespace LagoVista.UserAdmin.Auth.Tests
                 AuthLogTypes.PasswordAuthUserNotFound
             }));
             Assert.That(harness.Log.Events.Last().UserName, Is.EqualTo("missing@example.com"));
+            RecordProof(harness);
         }
 
         [Test]
         [Property("AptixEvidence", RejectedEvidence)]
         [Property("AptixAuthEvents", InvalidCredentialsEvents)]
+        [Property("AptixScenarioKey", "auth.scenario.password-sign-in.password-entry-sign-in-rejected")]
         public async Task InvalidCredentials_Should_ReturnSamePublicRejection_And_RecordStartedThenFailed()
         {
             var harness = CreateHarness();
@@ -83,11 +86,13 @@ namespace LagoVista.UserAdmin.Auth.Tests
                 AuthLogTypes.PasswordAuthenticationFailed
             }));
             Assert.That(harness.Log.Events.Last().Errors, Is.EqualTo("Likely invalid credentials."));
+            RecordProof(harness);
         }
 
         [Test]
         [Property("AptixEvidence", LockedOutEvidence)]
         [Property("AptixAuthEvents", LockedOutEvents)]
+        [Property("AptixScenarioKey", "auth.scenario.password-sign-in.password-entry-sign-in-locked-out")]
         public async Task LockedOut_Should_ReturnLockoutResult_And_RecordStartedThenFailed()
         {
             var harness = CreateHarness();
@@ -106,11 +111,13 @@ namespace LagoVista.UserAdmin.Auth.Tests
                 AuthLogTypes.PasswordAuthenticationFailed
             }));
             Assert.That(harness.Log.Events.Last().Errors, Is.EqualTo("User is locked out."));
+            RecordProof(harness);
         }
 
         [Test]
         [Property("AptixEvidence", SuccessEvidence)]
         [Property("AptixAuthEvents", SuccessfulLoginEvents)]
+        [Property("AptixScenarioKey", "auth.scenario.password-sign-in.password-entry-sign-in-success")]
         public async Task SuccessfulLogin_Should_ReturnAuthenticated_And_RecordStartedThenSucceeded()
         {
             var harness = CreateHarness();
@@ -132,6 +139,18 @@ namespace LagoVista.UserAdmin.Auth.Tests
                 AuthLogTypes.PasswordAuthenticationSucceeded
             }));
             Assert.That(harness.Log.Events.Last().UserId, Is.EqualTo(user.Id.Value));
+            RecordProof(harness);
+        }
+
+        // The TRX result supplies the outcome independently. Only successful assertion paths emit this
+        // safe marker, using the actual observed event order and the method's NUnit metadata.
+        private static void RecordProof(PasswordLoginHarness harness)
+        {
+            var properties = TestContext.CurrentContext.Test.Properties;
+            var observed = string.Join("|", harness.Log.Events.Select(evt => evt.Type.ToString()));
+            Assert.That(observed, Is.EqualTo(properties.Get("AptixAuthEvents")));
+            TestContext.Out.WriteLine("APTIX_AUTH_PROOF:" + properties.Get("AptixScenarioKey") + ";" +
+                properties.Get("AptixEvidence") + ";" + observed);
         }
 
         private static AuthLoginRequest CreateRequest(string email, string password = "password")
