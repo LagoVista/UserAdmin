@@ -42,5 +42,27 @@
       "PasswordAuthenticationStarted",
       "PasswordAuthenticationSucceeded"
     ]
+  },
+  {
+    "scenarioKey": "auth.scenario.password-sign-in.no-organization",
+    "testType": "LagoVista.UserAdmin.Auth.Tests.PasswordLoginFlowIntegrationTests",
+    "testMethod": "SuccessfulLoginWithoutOrganization_Should_RecordLoginAndRedirectToOrganizationCreation",
+    "bindingKey": "auth.test-binding.password-sign-in",
+    "evidence": "auth|auth.test-binding.password-sign-in|auth.flow.password-sign-in|auth.transition.password-sign-in.success",
+    "authEvents": [
+      "PasswordAuthenticationStarted",
+      "PasswordAuthenticationSucceeded"
+    ]
+  },
+  {
+    "scenarioKey": "auth.scenario.password-sign-in.password-entry-sign-in-rejected-no-org",
+    "testType": "LagoVista.UserAdmin.Auth.Tests.PasswordLoginFlowIntegrationTests",
+    "testMethod": "InvalidCredentialsWithoutOrganization_Should_RejectAndLeaveMembershipUnchanged",
+    "bindingKey": "auth.test-binding.password-sign-in",
+    "evidence": "auth|auth.test-binding.password-sign-in|auth.flow.password-sign-in|auth.transition.password-sign-in.rejected",
+    "authEvents": [
+      "PasswordAuthenticationStarted",
+      "PasswordAuthenticationFailed"
+    ]
   }
 ]

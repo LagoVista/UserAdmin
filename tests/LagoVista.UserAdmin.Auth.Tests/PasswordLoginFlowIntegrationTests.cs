@@ -142,6 +142,67 @@ namespace LagoVista.UserAdmin.Auth.Tests
             RecordProof(harness);
         }
 
+        [Test]
+        [Property("AptixEvidence", SuccessEvidence)]
+        [Property("AptixAuthEvents", SuccessfulLoginEvents)]
+        [Property("AptixScenarioKey", "auth.scenario.password-sign-in.no-organization")]
+        public async Task SuccessfulLoginWithoutOrganization_Should_RecordLoginAndRedirectToOrganizationCreation()
+        {
+            var harness = CreateHarness(useRealRedirect: true);
+            var user = ArrangeWithoutOrganization(harness, "correct-password", SignInResult.Success);
+            harness.AppUserRepo.Setup(repo => repo.UpdateAsync(user)).Returns(Task.CompletedTask);
+
+            var result = await harness.FlowService.LoginWithPasswordAsync(CreateRequest(user.UserName, "correct-password"));
+
+            Assert.That(result.Successful, Is.True);
+            Assert.That(result.Result.AuthenticationState, Is.EqualTo(AuthenticationResponseState.Authenticated));
+            Assert.That(result.Result.RedirectPage, Is.EqualTo("/auth/organization/create"));
+            Assert.That(user.LastLogin, Is.Not.Null.And.Not.Empty);
+            Assert.That(user.CurrentOrganization, Is.Null);
+            Assert.That(user.Organizations, Is.Empty);
+            harness.AppUserRepo.Verify(repo => repo.UpdateAsync(user), Times.Once);
+            Assert.That(harness.Log.Events.Last().UserId, Is.EqualTo(user.Id.Value));
+            RecordProof(harness);
+        }
+
+        [Test]
+        [Property("AptixEvidence", RejectedEvidence)]
+        [Property("AptixAuthEvents", InvalidCredentialsEvents)]
+        [Property("AptixScenarioKey", "auth.scenario.password-sign-in.password-entry-sign-in-rejected-no-org")]
+        public async Task InvalidCredentialsWithoutOrganization_Should_RejectAndLeaveMembershipUnchanged()
+        {
+            var harness = CreateHarness(useRealRedirect: true);
+            var user = ArrangeWithoutOrganization(harness, "wrong-password", SignInResult.Failed);
+            var lastLogin = user.LastLogin;
+
+            var result = await harness.FlowService.LoginWithPasswordAsync(CreateRequest(user.UserName, "wrong-password"));
+
+            Assert.That(result.Successful, Is.False);
+            Assert.That(result.Errors.Single().ErrorCode, Is.EqualTo(UserAdminErrorCodes.AuthInvalidCredentials.Code));
+            Assert.That(result.Errors.Single().Message, Is.EqualTo(UserAdminErrorCodes.AuthInvalidCredentials.Message));
+            Assert.That(user.LastLogin, Is.EqualTo(lastLogin));
+            Assert.That(user.CurrentOrganization, Is.Null);
+            Assert.That(user.Organizations, Is.Empty);
+            harness.AppUserRepo.Verify(repo => repo.UpdateAsync(It.IsAny<AppUser>()), Times.Never);
+            RecordProof(harness);
+        }
+
+        private static AppUser ArrangeWithoutOrganization(PasswordLoginHarness harness, string password, SignInResult outcome)
+        {
+            var user = new AppUser("user@example.com", "test")
+            {
+                UserName = "user@example.com",
+                FirstName = "Test",
+                LastName = "User",
+                EmailConfirmed = true
+            };
+            Assert.That(user.CurrentOrganization, Is.Null);
+            Assert.That(user.Organizations, Is.Empty);
+            harness.UserManager.Setup(manager => manager.FindByNameAsync(user.UserName)).ReturnsAsync(user);
+            harness.AspNetSignInManager.Setup(manager => manager.PasswordSignInAsync(user.UserName, password, true, false)).ReturnsAsync(outcome);
+            return user;
+        }
+
         // The TRX result supplies the outcome independently. Only successful assertion paths emit this
         // safe marker, using the actual observed event order and the method's NUnit metadata.
         private static void RecordProof(PasswordLoginHarness harness)
@@ -164,13 +225,21 @@ namespace LagoVista.UserAdmin.Auth.Tests
             };
         }
 
-        private static PasswordLoginHarness CreateHarness()
+        private static PasswordLoginHarness CreateHarness(bool useRealRedirect = false)
         {
             var log = new RecordingAuthenticationLogManager();
             var aspNetSignInManager = CreateAspNetSignInManager();
             var userManager = new Mock<IUserManager>(MockBehavior.Strict);
             var appUserRepo = new Mock<IAppUserRepo>(MockBehavior.Strict);
             var redirectServices = new Mock<IUserRedirectServices>(MockBehavior.Strict);
+
+            IUserRedirectServices redirect = useRealRedirect
+                ? new LagoVista.UserAdmin.Managers.UserRedirectServices(
+                    aspNetSignInManager.Object.UserManager, new Mock<IAppConfig>().Object,
+                    new Mock<IEmailSender>(MockBehavior.Strict).Object,
+                    new Mock<IInviteUserRepo>(MockBehavior.Strict).Object,
+                    aspNetSignInManager.Object, new Mock<IAdminLogger>().Object, log)
+                : redirectServices.Object;
 
             var manager = new LagoVistaSignInManager(
                 new Mock<IAdminLogger>().Object,
@@ -181,7 +250,7 @@ namespace LagoVista.UserAdmin.Auth.Tests
                 new Mock<IUserFavoritesManager>().Object,
                 new Mock<IMostRecentlyUsedManager>().Object,
                 appUserRepo.Object,
-                redirectServices.Object,
+                redirect,
                 log,
                 new Mock<ISecurity>().Object,
                 new Mock<IAppConfig>().Object,
