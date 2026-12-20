@@ -64,5 +64,15 @@
       "PasswordAuthenticationStarted",
       "PasswordAuthenticationFailed"
     ]
+  },
+  {
+    "scenarioKey": "auth.scenario.password-sign-in.password-entry-sign-in-mfa-required",
+    "testType": "LagoVista.UserAdmin.Auth.Tests.PasswordLoginFlowIntegrationTests",
+    "testMethod": "PasswordWithTotp_Should_IssueBoundChallengeWithoutEnteringApplication",
+    "bindingKey": "auth.test-binding.password-sign-in",
+    "evidence": "auth|auth.test-binding.password-sign-in|auth.flow.password-sign-in|auth.transition.password-sign-in.mfa-required",
+    "authEvents": [
+      "PasswordAuthenticationStarted"
+    ]
   }
 ]

@@ -9,6 +9,10 @@ using LagoVista.UserAdmin.Interfaces;
 using LagoVista.UserAdmin.Interfaces.Managers;
 using LagoVista.UserAdmin.Interfaces.Repos.Orgs;
 using LagoVista.UserAdmin.Interfaces.Repos.Users;
+using LagoVista.UserAdmin.Interfaces.Repos.Security;
+using LagoVista.UserAdmin.Interfaces.Repos.Security.Passkeys;
+using LagoVista.UserAdmin.Models.Security.Passkeys;
+using LagoVista.Core.Models;
 using LagoVista.UserAdmin.Models.Auth;
 using LagoVista.UserAdmin.Models.Security;
 using LagoVista.UserAdmin.Models.Users;
@@ -203,6 +207,109 @@ namespace LagoVista.UserAdmin.Auth.Tests
             return user;
         }
 
+        [Test]
+        [Property("AptixEvidence", "auth|auth.test-binding.password-sign-in|auth.flow.password-sign-in|auth.transition.password-sign-in.mfa-required")]
+        [Property("AptixAuthEvents", "PasswordAuthenticationStarted")]
+        [Property("AptixScenarioKey", "auth.scenario.password-sign-in.password-entry-sign-in-mfa-required")]
+        public async Task PasswordWithTotp_Should_IssueBoundChallengeWithoutEnteringApplication()
+        {
+            var harness = CreateHarness();
+            var user = ArrangeTotp(harness);
+            const string organizationId = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+            user.Organizations.Add(EntityHeader.Create(organizationId, "Fixture"));
+            user.CurrentOrganization = new LagoVista.UserAdmin.Models.Orgs.OrganizationSummary { Id = organizationId };
+            var result = await harness.FlowService.LoginWithPasswordAsync(CreateRequest(user.Email));
+
+            Assert.That(result.Successful, Is.True);
+            Assert.That(result.Result.AuthenticationState, Is.EqualTo(AuthenticationResponseState.MfaRequired));
+            Assert.That(result.Result.AvailableMfaProviders, Is.EqualTo(new[] { "totp" }));
+            Assert.That(result.Result.MfaChallengeId, Is.EqualTo("test-challenge"));
+            Assert.That(result.Result.CanEnterApplication, Is.False);
+            Assert.That(user.LastLogin, Is.Null.Or.Empty);
+            harness.AspNetSignInManager.Verify(x => x.SignInAsync(It.IsAny<AppUser>(), It.IsAny<bool>(), It.IsAny<string>()), Times.Never);
+            harness.AppUserRepo.Verify(x => x.UpdateAsync(It.IsAny<AppUser>()), Times.Never);
+            harness.Challenges.Verify(x => x.CreateAsync(It.Is<MfaChallenge>(c => c.UserId == user.Id.Value &&
+                c.Email == user.Email && c.AvailableProviders.SequenceEqual(new[] { "totp" }))), Times.Once);
+            RecordProof(harness);
+        }
+
+        [Test]
+        public async Task TotpChallengeStoreFailure_Should_RejectWithoutStartingSession()
+        {
+            var harness = CreateHarness();
+            var user = ArrangeTotp(harness);
+            harness.Challenges.Setup(x => x.CreateAsync(It.IsAny<MfaChallenge>()))
+                .ReturnsAsync(InvokeResult<MfaChallenge>.FromError("test_store_unavailable"));
+            var result = await harness.FlowService.LoginWithPasswordAsync(CreateRequest(user.Email));
+            Assert.That(result.Successful, Is.False);
+            harness.AspNetSignInManager.Verify(x => x.SignInAsync(It.IsAny<AppUser>(), It.IsAny<bool>(), It.IsAny<string>()), Times.Never);
+            harness.AppUserRepo.Verify(x => x.UpdateAsync(It.IsAny<AppUser>()), Times.Never);
+        }
+
+        [Test]
+        public async Task TotpChallenge_Should_SurviveWrongCodeAndCompleteOnlyOnce()
+        {
+            var harness = CreateHarness();
+            var user = ArrangeTotp(harness);
+            var password = await harness.FlowService.LoginWithPasswordAsync(CreateRequest(user.Email));
+            Assert.That(password.Successful, Is.True);
+            var request = new TotpSignInRequest { Email = user.Email, MfaChallengeId = password.Result.MfaChallengeId, Totp = "000000" };
+            harness.Mfa.Setup(x => x.VerifyTotpAsync(user.Id.Value, "000000", true, It.IsAny<EntityHeader>(), It.IsAny<EntityHeader>()))
+                .ReturnsAsync(InvokeResult.FromError("invalid_test_code"));
+            var rejected = await harness.FlowService.AuthenticateWithTotpAsync(request);
+            Assert.That(rejected.Successful, Is.False);
+            harness.Challenges.Verify(x => x.ConsumeAsync(It.IsAny<string>()), Times.Never);
+            harness.AspNetSignInManager.Verify(x => x.SignInAsync(It.IsAny<AppUser>(), It.IsAny<bool>(), It.IsAny<string>()), Times.Never);
+
+            request.Totp = "123456";
+            harness.Mfa.Setup(x => x.VerifyTotpAsync(user.Id.Value, "123456", true, It.IsAny<EntityHeader>(), It.IsAny<EntityHeader>()))
+                .ReturnsAsync(InvokeResult.Success);
+            harness.AppUserRepo.Setup(x => x.UpdateAsync(user)).Returns(Task.CompletedTask);
+            harness.RedirectServices.Setup(x => x.IdentityDefaultRedirectAsync(user, null)).ReturnsAsync(InvokeResult<string>.Create("/home"));
+            var accepted = await harness.FlowService.AuthenticateWithTotpAsync(request);
+            Assert.That(accepted.Successful, Is.True);
+            Assert.That(accepted.Result.CanEnterApplication, Is.True);
+            var replay = await harness.FlowService.AuthenticateWithTotpAsync(request);
+            Assert.That(replay.Successful, Is.False);
+            harness.Challenges.Verify(x => x.ConsumeAsync("test-challenge"), Times.Once);
+            harness.AspNetSignInManager.Verify(x => x.SignInAsync(user, false, It.IsAny<string>()), Times.Once);
+            harness.AppUserRepo.Verify(x => x.UpdateAsync(user), Times.Once);
+        }
+
+        private static AppUser ArrangeTotp(PasswordLoginHarness harness)
+        {
+            var user = ArrangeWithoutOrganization(harness, "password", SignInResult.TwoFactorRequired);
+            user.TwoFactorEnabled = true;
+            user.AuthenticatorKeySecretId = "test-key-reference";
+            harness.AppUserRepo.Setup(x => x.FindByEmailAsync(user.Email)).ReturnsAsync(user);
+            harness.AppUserRepo.Setup(x => x.FindByIdAsync(user.Id.Value)).ReturnsAsync(user);
+            var config = new Mock<IAppConfig>();
+            config.SetupGet(x => x.WebAddress).Returns("https://dev.nuviot.com");
+            var keys = new Mock<IAppUserPasskeyCredentialRepo>(MockBehavior.Strict);
+            keys.Setup(x => x.GetByUserAsync(user.Id.Value, "dev.nuviot.com")).ReturnsAsync(Array.Empty<PasskeyCredential>());
+            MfaChallenge stored = null;
+            harness.Challenges.Setup(x => x.CreateAsync(It.IsAny<MfaChallenge>())).ReturnsAsync((MfaChallenge c) =>
+            {
+                c.Id = "test-challenge";
+                stored = c;
+                return InvokeResult<MfaChallenge>.Create(c);
+            });
+            harness.Challenges.Setup(x => x.GetAsync("test-challenge")).ReturnsAsync(() =>
+                stored == null ? InvokeResult<MfaChallenge>.FromError("missing") : InvokeResult<MfaChallenge>.Create(stored));
+            harness.Challenges.Setup(x => x.ConsumeAsync("test-challenge")).ReturnsAsync(() =>
+            {
+                var consumed = stored;
+                stored = null;
+                return InvokeResult<MfaChallenge>.Create(consumed);
+            });
+            var password = new PasswordLoginFlowHandler(harness.Manager, harness.AppUserRepo.Object, keys.Object, config.Object, harness.Challenges.Object);
+            var totp = new TotpAuthenticationFlowHandler(harness.AppUserRepo.Object, harness.Mfa.Object, config.Object, harness.Challenges.Object);
+            harness.FlowService = new AuthenticationFlowService(password,
+                new Mock<IAuthenticationFlowHandler<PasswordRecoveryRequestFlowRequest>>(MockBehavior.Strict).Object,
+                totpAuthenticationHandler: totp, signInManager: harness.Manager);
+            return user;
+        }
+
         // The TRX result supplies the outcome independently. Only successful assertion paths emit this
         // safe marker, using the actual observed event order and the method's NUnit metadata.
         private static void RecordProof(PasswordLoginHarness harness)
@@ -264,6 +371,7 @@ namespace LagoVista.UserAdmin.Auth.Tests
 
             return new PasswordLoginHarness
             {
+                Manager = manager,
                 Log = log,
                 UserManager = userManager,
                 AppUserRepo = appUserRepo,
@@ -300,6 +408,9 @@ namespace LagoVista.UserAdmin.Auth.Tests
 
         private sealed class PasswordLoginHarness
         {
+            public LagoVistaSignInManager Manager { get; set; }
+            public Mock<IMfaChallengeStore> Challenges { get; } = new Mock<IMfaChallengeStore>(MockBehavior.Strict);
+            public Mock<IAppUserMfaManager> Mfa { get; } = new Mock<IAppUserMfaManager>(MockBehavior.Strict);
             public RecordingAuthenticationLogManager Log { get; set; }
             public Mock<IUserManager> UserManager { get; set; }
             public Mock<IAppUserRepo> AppUserRepo { get; set; }
