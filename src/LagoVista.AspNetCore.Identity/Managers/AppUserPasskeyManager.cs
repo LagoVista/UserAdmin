@@ -596,7 +596,8 @@ namespace LagoVista.AspNetCore.Identity.Managers
                 User = registered,
                 UserId = registered.Id,
                 RequiresOnboarding = identity == null,
-                RedirectUrl = identity == null ? CommonLinks.CompleteUserRegistration : "/home",
+                RedirectUrl = identity == null ? CommonLinks.CompleteUserRegistration :
+                    registered.EmailConfirmed ? "/home" : "/auth/email-verification/send",
                 Message = identity == null ? "Onboarding required." : "Registration complete.",
             });
         }
