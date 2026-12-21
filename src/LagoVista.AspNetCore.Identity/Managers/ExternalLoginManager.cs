@@ -35,13 +35,14 @@ namespace LagoVista.UserAdmin.Managers
         private readonly IAuthTokenManager _authTokenManager;
         private readonly IAppUserManager _appUserManager;
         private readonly IOrganizationManager _orgManager;
+        private readonly LagoVista.UserAdmin.Interfaces.Repos.Account.IPendingIdentityRepo _pendingRegistrations;
         private readonly IAppConfig _appConfig;
         private readonly IUserVerficationManager _userVerficationManager;
         private readonly IUserRegistrationManager _userRegistrationManager;
         private readonly BrowserInstallationSignIn _browserInstallation;
 
         public ExternalLoginManager(ITwitterAuthService twitterAuthorization, SignInManager<AppUser> signInManager, IAppConfig appConfig, IUserVerficationManager userVerficationManager, IAuthTokenManager authTokenManager, IOrganizationManager orgManager, IAdminLogger adminLogger, IAuthenticationLogManager authLogManager,
-                                   IUserRegistrationManager userRegistrationManager, IAppUserManager appUserManager, BrowserInstallationSignIn browserInstallation = null)
+                                   IUserRegistrationManager userRegistrationManager, IAppUserManager appUserManager, BrowserInstallationSignIn browserInstallation = null, LagoVista.UserAdmin.Interfaces.Repos.Account.IPendingIdentityRepo pendingRegistrations = null)
         {
             _browserInstallation = browserInstallation;
             _twitterAuthorization = twitterAuthorization ?? throw new ArgumentNullException(nameof(twitterAuthorization));
@@ -51,6 +52,7 @@ namespace LagoVista.UserAdmin.Managers
             _authTokenManager = authTokenManager ?? throw new ArgumentNullException(nameof(authTokenManager));
             _orgManager = orgManager ?? throw new ArgumentNullException(nameof(orgManager));
             _appUserManager = appUserManager ?? throw new ArgumentNullException(nameof(appUserManager));
+            _pendingRegistrations = pendingRegistrations;
             _appConfig = appConfig ?? throw new ArgumentNullException(nameof(appConfig));
             _userVerficationManager = userVerficationManager ?? throw new ArgumentNullException(nameof(userVerficationManager));
             _userRegistrationManager = userRegistrationManager ?? throw new ArgumentNullException(nameof(userRegistrationManager));
@@ -66,6 +68,45 @@ namespace LagoVista.UserAdmin.Managers
                 return defaultValue;
 
             throw new InvalidDataException($"Missing claim on {loginInfo.LoginProvider} login: {claimType}");
+        }
+
+        public async Task<InvokeResult<string>> BeginDevGitHubRegistrationAsync()
+        {
+            const string email = "devtest1@software-logistics.com";
+            const string rejected = "DEV GitHub registration is unavailable.";
+            if (_appConfig.Environment != Environments.Development || _pendingRegistrations == null)
+                return InvokeResult<string>.FromError(rejected);
+
+            // Only the external authentication ticket supplies provider claims and protected challenge state.
+            var ticket = await _signInManager.GetExternalLoginInfoAsync();
+            if (ticket?.LoginProvider != "GitHub" || ticket.Principal?.Identity?.IsAuthenticated != true ||
+                ticket.AuthenticationProperties == null ||
+                !ticket.AuthenticationProperties.Items.TryGetValue("aptix.dev.oauth.run", out var marker) ||
+                !Guid.TryParseExact(marker, "N", out var run) || run == Guid.Empty ||
+                String.IsNullOrWhiteSpace(ticket.ProviderKey) ||
+                !String.Equals(ticket.Principal.FindFirst(ClaimTypes.Email)?.Value, email, StringComparison.OrdinalIgnoreCase))
+                return InvokeResult<string>.FromError(rejected);
+
+            if (await _appUserManager.GetUserByExternalLoginAsync(ExternalLoginTypes.GitHub, ticket.ProviderKey) != null ||
+                await _signInManager.UserManager.FindByEmailAsync(email) != null)
+                return InvokeResult<string>.FromError("DEV GitHub registration requires an unlinked identity and an absent account.");
+
+            var identity = new global::Security.Models.PendingIdentity
+            {
+                Id = Guid.NewGuid().ToId(),
+                OwnerOrganization = _appConfig.SystemOwnerOrg,
+                FlowType = global::Security.Models.PendingIdentityFlowType.OAuthExternalLogin,
+                Status = global::Security.Models.PendingIdentityStatus.Pending,
+                RegisteredEmail = email,
+                OAuthProvider = "GitHub",
+                OAuthSubject = ticket.ProviderKey,
+                OAuthAuthTimeUtc = DateTime.UtcNow,
+                CorrelationId = run.ToString("N"),
+                OrgName = "APTIX DEV OAuth " + run.ToString("N"),
+                LastStep = "provider-authenticated"
+            };
+            await _pendingRegistrations.AddPendingIdentityAsync(identity);
+            return InvokeResult<string>.Create("/auth/registration/complete-profile?pendingIdentityId=" + identity.Id);
         }
 
         public async Task<ExternalLogin> GetExternalLoginAsync(ExternalLoginInfo loginInfo)
