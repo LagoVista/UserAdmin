@@ -112,7 +112,7 @@ namespace LagoVista.UserAdmin.Managers
                 identity.LastStep == "email-verified" && identity.VerifiedEmail == identity.RegisteredEmail?.Trim() &&
                 String.IsNullOrEmpty(identity.ResolutionTargetUserId) && String.IsNullOrEmpty(identity.InviteId) &&
                 registrationContext.EndUserAppOrg == null && registrationContext.IsCustomerAdmin != true &&
-                (fixture || providerType is ExternalLoginTypes.GitHub or ExternalLoginTypes.Google or ExternalLoginTypes.Microsoft or ExternalLoginTypes.LinkedIn or ExternalLoginTypes.Twitter);
+                (fixture || providerType == ExternalLoginTypes.GitHub || providerType == ExternalLoginTypes.Google || providerType == ExternalLoginTypes.Microsoft || providerType == ExternalLoginTypes.LinkedIn || providerType == ExternalLoginTypes.Twitter);
             if (fixture && !finish) return InvokeResult<AppUser>.FromError("Incomplete synthetic registration proof.");
             var registration = new RegisterUser
             {
