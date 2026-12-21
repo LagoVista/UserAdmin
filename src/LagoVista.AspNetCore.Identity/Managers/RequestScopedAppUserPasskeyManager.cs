@@ -39,7 +39,10 @@ namespace LagoVista.AspNetCore.Identity.Managers
                   challengeStore,
                   new RequestScopedPasskeyAppConfig(appConfig, relyingPartyContext),
                   logger,
-                  CreateFido2(baseFido2Configuration, relyingPartyContext, serviceProvider))
+                  CreateFido2(baseFido2Configuration, relyingPartyContext, serviceProvider),
+                  serviceProvider.GetService<IPendingIdentityManager>(),
+                  serviceProvider.GetService<IOrganizationManager>(),
+                  serviceProvider.GetService<ISignInManager>())
         {
         }
 

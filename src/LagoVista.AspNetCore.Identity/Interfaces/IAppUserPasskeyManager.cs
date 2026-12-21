@@ -16,6 +16,7 @@ namespace LagoVista.AspNetCore.Identity.Interfaces
         Task<InvokeResult> CompleteAuthenticationAsync(string userId, PasskeyAuthenticationCompleteRequest payload, bool isStepUp, EntityHeader org, EntityHeader user);
 
         /* Passwordless (discoverable/resident) flows */
+        Task<InvokeResult<PasskeyBeginOptionsResponse>> BeginAccountRegistrationAsync(string firstName, string lastName, string email, string company, EntityHeader org, EntityHeader user);
         Task<InvokeResult<PasskeyBeginOptionsResponse>> BeginPasswordlessRegistrationOptionsAsync(string passkeyUrl, EntityHeader org, EntityHeader user);
         Task<InvokeResult<PasskeySignInResult>> CompletePasswordlessRegistrationAsync(PasskeyRegistrationCompleteRequest attestationResponseJson, EntityHeader org, EntityHeader user);
 

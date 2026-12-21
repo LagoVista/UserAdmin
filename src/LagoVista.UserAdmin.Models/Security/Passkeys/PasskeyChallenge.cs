@@ -70,5 +70,6 @@ namespace LagoVista.UserAdmin.Models.Security.Passkeys
     {
         public PasskeyChallenge Challenge { get; set; }
         public string OptionsJson { get; set; }
+        public string RegistrationIdentityId { get; set; }
     }
 }

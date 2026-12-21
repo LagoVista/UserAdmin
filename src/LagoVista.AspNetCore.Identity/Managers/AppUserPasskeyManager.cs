@@ -1,4 +1,6 @@
 using Fido2NetLib;
+using global::Security.Models;
+using LagoVista.UserAdmin.ViewModels.Organization;
 using Fido2NetLib.Objects;
 using LagoVista.AspNetCore.Identity.Interfaces;
 using LagoVista.AspNetCore.Identity.Utils;
@@ -41,8 +43,12 @@ namespace LagoVista.AspNetCore.Identity.Managers
         private readonly IUserRegistrationManager _userRegistrationManager;
       
 
-        public AppUserPasskeyManager(IAppUserRepo appUserRepo, IUserRegistrationManager userRegistrationManager, IAuthenticationLogManager authLogMgr, IAppUserPasskeyCredentialRepo credentialRepo, IPasskeyChallengeStore challengeStore, IAppConfig appConfig, IAdminLogger logger, IFido2 fido2)
+        public AppUserPasskeyManager(IAppUserRepo appUserRepo, IUserRegistrationManager userRegistrationManager, IAuthenticationLogManager authLogMgr, IAppUserPasskeyCredentialRepo credentialRepo, IPasskeyChallengeStore challengeStore, IAppConfig appConfig, IAdminLogger logger, IFido2 fido2,
+            IPendingIdentityManager pending = null, IOrganizationManager organizations = null, ISignInManager sessions = null)
         {
+            _pending = pending;
+            _organizations = organizations;
+            _sessions = sessions;
             _appUserRepo = appUserRepo ?? throw new ArgumentNullException(nameof(appUserRepo));
             _authLogMgr = authLogMgr ?? throw new ArgumentNullException(nameof(authLogMgr));
             _credentialRepo = credentialRepo ?? throw new ArgumentNullException(nameof(credentialRepo));
@@ -387,7 +393,35 @@ namespace LagoVista.AspNetCore.Identity.Managers
 
         /* Passwordless (discoverable/resident) flows */
 
-        public async Task<InvokeResult<PasskeyBeginOptionsResponse>> BeginPasswordlessRegistrationOptionsAsync(string passkeyUrl, EntityHeader org, EntityHeader user)
+        private readonly IPendingIdentityManager _pending;
+        private readonly IOrganizationManager _organizations;
+        private readonly ISignInManager _sessions;
+
+        public async Task<InvokeResult<PasskeyBeginOptionsResponse>> BeginAccountRegistrationAsync(string firstName, string lastName, string email, string company, EntityHeader org, EntityHeader user)
+        {
+            email = email?.Trim().ToLowerInvariant();
+            if (String.IsNullOrWhiteSpace(firstName) || String.IsNullOrWhiteSpace(lastName) ||
+                firstName.Length > 80 || lastName.Length > 80 || company?.Length > 120 ||
+                String.IsNullOrEmpty(email) || email.Length > 254 ||
+                !System.Net.Mail.MailAddress.TryCreate(email, out var address) || address.Address != email ||
+                await _appUserRepo.FindByEmailAsync(email) != null)
+                return InvokeResult<PasskeyBeginOptionsResponse>.FromError("Unable to register these details.");
+
+            var name = String.IsNullOrWhiteSpace(company) ? firstName.Trim() + " " + lastName.Trim() : company.Trim();
+            var stem = new string(name.ToLowerInvariant().Where(c => c >= 'a' && c <= 'z').Take(16).ToArray());
+            var identity = new PendingIdentity
+            {
+                Id = Guid.NewGuid().ToId(), FlowType = PendingIdentityFlowType.Passkey, Status = PendingIdentityStatus.Pending,
+                RegisteredEmail = email, FirstName = firstName.Trim(), LastName = lastName.Trim(), OrgName = name,
+                ProposedOrgNamespace = (stem.Length == 0 ? "workspace" : stem) + Guid.NewGuid().ToString("N").Substring(0, 8)
+            };
+            return await BeginRegistrationCoreAsync(null, org, user, identity);
+        }
+
+        public Task<InvokeResult<PasskeyBeginOptionsResponse>> BeginPasswordlessRegistrationOptionsAsync(string passkeyUrl, EntityHeader org, EntityHeader user)
+            => BeginRegistrationCoreAsync(passkeyUrl, org, user, null);
+
+        private async Task<InvokeResult<PasskeyBeginOptionsResponse>> BeginRegistrationCoreAsync(string passkeyUrl, EntityHeader org, EntityHeader user, PendingIdentity identity)
         {
             await _authLogMgr.AddAsync(UserAdmin.Models.Security.AuthLogTypes.PasskeyBeginPasswordlessRegistrationStart, user, org);
 
@@ -427,7 +461,12 @@ namespace LagoVista.AspNetCore.Identity.Managers
 
             var provisionUser = EntityHeader.Create(provisionalUserId, provisionalUserId);
 
-            var storeResult = await _challengeStore.CreateAsync(new PasskeyChallengePacket() { Challenge = challenge, OptionsJson = JsonConvert.SerializeObject(options) });
+            if (identity != null)
+            {
+                identity.CorrelationId = challenge.Id;
+                await _pending.AddPendingIdentity(identity);
+            }
+            var storeResult = await _challengeStore.CreateAsync(new PasskeyChallengePacket() { RegistrationIdentityId = identity?.Id, Challenge = challenge, OptionsJson = JsonConvert.SerializeObject(options) });
             if (!storeResult.Successful)
             {
                 await _authLogMgr.AddAsync(UserAdmin.Models.Security.AuthLogTypes.PasskeyBeginPasswordlessRegistrationFailed, provisionUser, org, errors: "challenge_store_failed");
@@ -499,13 +538,19 @@ namespace LagoVista.AspNetCore.Identity.Managers
 
             var credentialid = Base64UrlEncode(makeResult.Id);
 
-            var createUserResponse = await _userRegistrationManager.CreateUserAsync(registration, true, userId: userId);
-            if(!createUserResponse.Successful) return createUserResponse.ToInvokeResult<PasskeySignInResult>();
-            if (!createUserResponse.Successful)
+            PendingIdentity identity = null;
+            if (!String.IsNullOrEmpty(challengeResult.Result.RegistrationIdentityId))
             {
-                await _authLogMgr.AddAsync(UserAdmin.Models.Security.AuthLogTypes.PasskeyCompletePasswordlessRegistrationFailed, user, org, errors: $"credential_add_failedn {createUserResponse.ErrorMessage}", challengeId: challengeId, credentialId: credentialid, assertionId: payload.Attestation?.Id);
-                return createUserResponse.ToInvokeResult<PasskeySignInResult>();
+                identity = await _pending.GetPendingIdentityAsync(challengeResult.Result.RegistrationIdentityId);
+                if (identity == null || identity.FlowType != PendingIdentityFlowType.Passkey ||
+                    identity.Status != PendingIdentityStatus.Pending || identity.CorrelationId != challengeId)
+                    return InvokeResult<PasskeySignInResult>.FromError("registration_expired");
+                registration.FirstName = identity.FirstName;
+                registration.LastName = identity.LastName;
+                registration.Email = identity.RegisteredEmail;
             }
+            var createUserResponse = await _userRegistrationManager.CreateUserAsync(registration, identity == null, userId: userId);
+            if (!createUserResponse.Successful) return createUserResponse.ToInvokeResult<PasskeySignInResult>();
 
             var cred = new PasskeyCredential()
             {
@@ -528,13 +573,29 @@ namespace LagoVista.AspNetCore.Identity.Managers
 
             await _authLogMgr.AddAsync(UserAdmin.Models.Security.AuthLogTypes.PasskeyCompletePasswordlessRegistrationSuccess, user, org, createUserResponse.Result.AppUser.Id, createUserResponse.Result.AppUser.UserName, challengeId: challengeId, credentialId: cred.CredentialId, assertionId: payload.Attestation?.Id);
 
+            var registered = createUserResponse.Result.AppUser;
+            if (identity != null)
+            {
+                var workspace = await _organizations.CreateNewOrganizationAsync(new CreateOrganizationViewModel
+                {
+                    Name = identity.OrgName, Namespace = identity.ProposedOrgNamespace
+                }, registered.ToEntityHeader());
+                if (!workspace.Successful) return workspace.ToInvokeResult<PasskeySignInResult>();
+                registered = await _appUserRepo.FindByIdAsync(userId);
+                if (registered?.CurrentOrganization?.Id != workspace.Result.Id || workspace.Result.Owner?.Id != userId)
+                    return InvokeResult<PasskeySignInResult>.FromError("registration_workspace_incomplete");
+                identity.Status = PendingIdentityStatus.Resolved;
+                identity.ResolutionTargetUserId = userId;
+                await _pending.UpdatePendingIdentity(identity);
+            }
+            if (identity != null) await _sessions.SignInProvenUserAsync(registered);
             return InvokeResult<PasskeySignInResult>.Create(new PasskeySignInResult()
             {
-                User = createUserResponse.Result.AppUser,
-                UserId = createUserResponse.Result.AppUser.Id,
-                RequiresOnboarding = true,
-                RedirectUrl = CommonLinks.CompleteUserRegistration,
-                Message = "Onboarding required.",
+                User = registered,
+                UserId = registered.Id,
+                RequiresOnboarding = identity == null,
+                RedirectUrl = identity == null ? CommonLinks.CompleteUserRegistration : "/home",
+                Message = identity == null ? "Onboarding required." : "Registration complete.",
             });
         }
 
