@@ -463,6 +463,8 @@ namespace LagoVista.AspNetCore.Identity.Managers
 
             if (identity != null)
             {
+                // The applicant has no organization until WebAuthn succeeds.
+                identity.OwnerOrganization = _appConfig.SystemOwnerOrg;
                 identity.CorrelationId = challenge.Id;
                 await _pending.AddPendingIdentity(identity);
             }
