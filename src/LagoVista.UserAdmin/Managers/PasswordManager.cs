@@ -120,6 +120,16 @@ namespace LagoVista.UserAdmin.Managers
             await _passwordResetCodeRepo.StoreAsync(resetCode);
             await _authLogMgr.AddAsync(AuthLogTypes.PasswordRecoveryCodeGenerated, appUser);
 
+            if (_appConfig.Environment == Environments.Development &&
+                String.Equals(appUser.Id, "30458D0723764ACDBB10DA73AD98D088", StringComparison.OrdinalIgnoreCase) &&
+                String.Equals(appUser.Email, "DEVTEST1@SOFTWARE-LOGISTICS.COM", StringComparison.OrdinalIgnoreCase) &&
+                String.Equals(sendResetPasswordLink.Email, appUser.Email, StringComparison.OrdinalIgnoreCase))
+            {
+                _adminLogger.AddCustomEvent(Core.PlatformSupport.LogLevel.Message, "PasswordManager_SendResetPasswordLinkAsync",
+                    "DevFixtureDeliverySuppressed", appUser.Id.ToKVP("appUserId"));
+                return InvokeResult.Success;
+            }
+
             var subject = UserAdminResources.Email_ResetPassword_Subject.Replace("[APP_NAME]", _appConfig.AppName);
             var body = UserAdminResources.Email_ResetPassword_Body.Replace("[RESET_CODE]", code);
 
