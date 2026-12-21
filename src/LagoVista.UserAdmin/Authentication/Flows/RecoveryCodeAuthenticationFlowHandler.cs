@@ -71,7 +71,13 @@ namespace LagoVista.UserAdmin.Authentication.Flows
             if (!consumeChallengeResult.Successful)
                 return Rejected();
 
-            return new AuthenticationFlowResult<AppUser>(SuccessTransitionKey, InvokeResult<AppUser>.Create(appUser));
+            // MFA proof can update persisted security state. Session completion must
+            // not write the pre-proof user snapshot back over those changes.
+            var provenUser = await _appUserRepo.FindByIdAsync(challenge.UserId);
+            if (provenUser == null)
+                return Rejected();
+
+            return new AuthenticationFlowResult<AppUser>(SuccessTransitionKey, InvokeResult<AppUser>.Create(provenUser));
         }
 
         private static AuthenticationFlowResult<AppUser> Rejected()
