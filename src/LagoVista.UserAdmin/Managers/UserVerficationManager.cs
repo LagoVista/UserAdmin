@@ -164,7 +164,7 @@ namespace LagoVista.UserAdmin.Managers
                     String.Equals(appUser.Email, "DEVTEST1@SOFTWARE-LOGISTICS.COM", StringComparison.OrdinalIgnoreCase))
                 {
                     var identity = _deliveryIdentities == null ? null :
-                        await _deliveryIdentities.GetPendingIdentityByEmailAsync(appUser.Email.ToLowerInvariant());
+                        await _deliveryIdentities.GetResolvedRegistrationAsync(appUser.Email.ToLowerInvariant(), appUser.Id);
                     const string prefix = "APTIX DEV ";
                     if (identity == null || identity.IsDeleted == true ||
                         identity.RegisteredEmail != appUser.Email.ToLowerInvariant() ||

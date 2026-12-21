@@ -115,6 +115,17 @@ namespace LagoVista.AspNetCore.Identity.Managers
                 identity.Status == PendingIdentityStatus.Failed)
                 return InvokeResult<string>.FromError("Pending identity is not eligible for email verification.");
 
+            var synthetic = _appConfig.Environment == Environments.Development &&
+                String.Equals(identity.RegisteredEmail.Trim(), "DEVTEST1@SOFTWARE-LOGISTICS.COM", StringComparison.OrdinalIgnoreCase);
+            if (synthetic && (identity.IsDeleted == true || identity.Id != pendingIdentityId ||
+                identity.FlowType != PendingIdentityFlowType.OAuthExternalLogin ||
+                (identity.Status != PendingIdentityStatus.EmailVerificationRequired && identity.Status != PendingIdentityStatus.VerifyingEmail) ||
+                String.IsNullOrWhiteSpace(identity.OAuthProvider) || String.IsNullOrWhiteSpace(identity.OAuthSubject) ||
+                !String.IsNullOrEmpty(identity.ResolutionTargetUserId) ||
+                !Guid.TryParseExact(identity.CorrelationId, "N", out var run) || run == Guid.Empty ||
+                identity.OrgName != "APTIX DEV OAuth " + run.ToString("N")))
+                return InvokeResult<string>.FromError("Synthetic pending identity ownership mismatch.");
+
             var code = RandomNumberGenerator.GetInt32(0, 1000000).ToString("D6");
             var now = DateTime.UtcNow;
             var verificationCode = new EmailVerificationCode
@@ -138,7 +149,7 @@ namespace LagoVista.AspNetCore.Identity.Managers
             if (String.IsNullOrWhiteSpace(userText))
                 userText = identity.RegisteredEmail;
 
-            var sendResult = await _emailSender.SendAsync(
+            var sendResult = synthetic ? InvokeResult.Success : await _emailSender.SendAsync(
                 identity.RegisteredEmail,
                 subject,
                 body,
