@@ -56,7 +56,7 @@ namespace LagoVista.UserAdmin.Auth.Tests
             Assert.That(harness.Log.Events.Last().UserId, Is.EqualTo(ActorId));
             Assert.That(harness.Log.Events.Last().Extras, Does.Contain(TargetId));
             Assert.That(harness.Target.PasswordHash, Is.EqualTo("unchanged-test-value"));
-            Assert.That(harness.Target.Id, Is.EqualTo(TargetId));
+            Assert.That(harness.Target.Id.ToString(), Is.EqualTo(TargetId));
             TestContext.Out.WriteLine("APTIX_AUTH_PROOF:auth.scenario.totp-management.admin-reset-success;" + Evidence + ";" +
                 String.Join("|", harness.Log.Events.Select(evt => evt.Type.ToString())));
         }
