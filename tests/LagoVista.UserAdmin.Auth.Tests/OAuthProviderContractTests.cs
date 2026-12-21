@@ -51,12 +51,92 @@ namespace LagoVista.UserAdmin.Auth.Tests
             return new ExternalLoginInfo(new ClaimsPrincipal(new ClaimsIdentity(claims, provider)), provider, "subject-1", provider);
         }
 
-        [TestCase("Microsoft")]
-        [TestCase("GitHub")]
-        [TestCase("LinkedIn")]
-        [TestCase("Google")]
-        [TestCase("Twitter")]
-        public async Task MapsProviderAndSubject(string provider)
+        private static void Record(string scenario, string observed)
+        {
+            TestContext.Out.WriteLine("APTIX_AUTH_PROOF:auth.scenario.oauth-provider-contract." + scenario +
+                ";auth|auth.test-binding.oauth-provider-contract|auth.flow.oauth-provider-contract|auth.transition.oauth-provider-contract." + scenario + ";" + observed);
+        }
+
+        [Test]
+        public async Task MicrosoftMapsIdentity()
+        {
+            await MapsProviderAndSubject("Microsoft", "microsoft-maps-identity");
+        }
+
+        [Test]
+        public void MicrosoftRejectsMissingSubject()
+        {
+            var error = Assert.ThrowsAsync<InvalidDataException>(() => Manager().GetExternalLoginAsync(Ticket("Microsoft", false)));
+            Record("microsoft-rejects-missing-subject", error!.GetType().Name);
+        }
+
+        [Test]
+        public async Task GitHubMapsIdentity()
+        {
+            await MapsProviderAndSubject("GitHub", "git-hub-maps-identity");
+        }
+
+        [Test]
+        public void GitHubRejectsMissingSubject()
+        {
+            var error = Assert.ThrowsAsync<InvalidDataException>(() => Manager().GetExternalLoginAsync(Ticket("GitHub", false)));
+            Record("git-hub-rejects-missing-subject", error!.GetType().Name);
+        }
+
+        [Test]
+        public async Task LinkedInMapsIdentity()
+        {
+            await MapsProviderAndSubject("LinkedIn", "linked-in-maps-identity");
+        }
+
+        [Test]
+        public void LinkedInRejectsMissingSubject()
+        {
+            var error = Assert.ThrowsAsync<InvalidDataException>(() => Manager().GetExternalLoginAsync(Ticket("LinkedIn", false)));
+            Record("linked-in-rejects-missing-subject", error!.GetType().Name);
+        }
+
+        [Test]
+        public async Task GoogleMapsIdentity()
+        {
+            await MapsProviderAndSubject("Google", "google-maps-identity");
+        }
+
+        [Test]
+        public void GoogleRejectsMissingSubject()
+        {
+            var error = Assert.ThrowsAsync<InvalidDataException>(() => Manager().GetExternalLoginAsync(Ticket("Google", false)));
+            Record("google-rejects-missing-subject", error!.GetType().Name);
+        }
+
+        [Test]
+        public async Task TwitterMapsIdentity()
+        {
+            await MapsProviderAndSubject("Twitter", "twitter-maps-identity");
+        }
+
+        [Test]
+        public void TwitterRejectsMissingSubject()
+        {
+            var error = Assert.ThrowsAsync<InvalidDataException>(() => Manager().GetExternalLoginAsync(Ticket("Twitter", false)));
+            Record("twitter-rejects-missing-subject", error!.GetType().Name);
+        }
+
+        [Test]
+        public void TwitterRequiresTokenClaims()
+        {
+            var error = Assert.ThrowsAsync<InvalidDataException>(() => Manager().GetExternalLoginAsync(Ticket("Twitter", true, false)));
+            Record("twitter-requires-token-claims", error!.GetType().Name);
+        }
+
+        [Test]
+        public void RejectsUnknownProvider()
+        {
+            var error = Assert.ThrowsAsync<ArgumentNullException>(() => Manager().GetExternalLoginAsync(Ticket("Unknown", true)));
+            Record("rejects-unknown-provider", error!.GetType().Name);
+        }
+
+        private static async Task MapsProviderAndSubject(string provider, string scenario)
         {
             var mapped = await Manager().GetExternalLoginAsync(Ticket(provider, true));
             Assert.That(mapped.Provider.Value.ToString(), Is.EqualTo(provider));
@@ -64,28 +144,7 @@ namespace LagoVista.UserAdmin.Auth.Tests
             Assert.That(mapped.Email, Is.EqualTo("sample@example.invalid"));
             Assert.That(mapped.FirstName, Is.EqualTo(provider == "Twitter" ? "Sample" : "First"));
             Assert.That(mapped.LastName, Is.EqualTo(provider == "Twitter" ? "" : "Last"));
-        }
-
-        [TestCase("Microsoft")]
-        [TestCase("GitHub")]
-        [TestCase("LinkedIn")]
-        [TestCase("Google")]
-        [TestCase("Twitter")]
-        public void RejectsMissingSubject(string provider)
-        {
-            Assert.ThrowsAsync<InvalidDataException>(() => Manager().GetExternalLoginAsync(Ticket(provider, false)));
-        }
-
-        [Test]
-        public void TwitterRequiresTokenClaims()
-        {
-            Assert.ThrowsAsync<InvalidDataException>(() => Manager().GetExternalLoginAsync(Ticket("Twitter", true, false)));
-        }
-
-        [Test]
-        public void RejectsUnknownProvider()
-        {
-            Assert.ThrowsAsync<ArgumentNullException>(() => Manager().GetExternalLoginAsync(Ticket("Unknown", true)));
+            Record(scenario, "Mapped" + mapped.Provider.Value.ToString());
         }
     }
 }

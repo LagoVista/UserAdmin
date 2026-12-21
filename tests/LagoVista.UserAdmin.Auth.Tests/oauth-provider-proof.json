@@ -1,0 +1,122 @@
+[
+  {
+    "scenarioKey": "auth.scenario.oauth-provider-contract.microsoft-maps-identity",
+    "testType": "LagoVista.UserAdmin.Auth.Tests.OAuthProviderContractTests",
+    "testMethod": "MicrosoftMapsIdentity",
+    "bindingKey": "auth.test-binding.oauth-provider-contract",
+    "evidence": "auth|auth.test-binding.oauth-provider-contract|auth.flow.oauth-provider-contract|auth.transition.oauth-provider-contract.microsoft-maps-identity",
+    "authEvents": [
+      "MappedMicrosoft"
+    ]
+  },
+  {
+    "scenarioKey": "auth.scenario.oauth-provider-contract.microsoft-rejects-missing-subject",
+    "testType": "LagoVista.UserAdmin.Auth.Tests.OAuthProviderContractTests",
+    "testMethod": "MicrosoftRejectsMissingSubject",
+    "bindingKey": "auth.test-binding.oauth-provider-contract",
+    "evidence": "auth|auth.test-binding.oauth-provider-contract|auth.flow.oauth-provider-contract|auth.transition.oauth-provider-contract.microsoft-rejects-missing-subject",
+    "authEvents": [
+      "InvalidDataException"
+    ]
+  },
+  {
+    "scenarioKey": "auth.scenario.oauth-provider-contract.git-hub-maps-identity",
+    "testType": "LagoVista.UserAdmin.Auth.Tests.OAuthProviderContractTests",
+    "testMethod": "GitHubMapsIdentity",
+    "bindingKey": "auth.test-binding.oauth-provider-contract",
+    "evidence": "auth|auth.test-binding.oauth-provider-contract|auth.flow.oauth-provider-contract|auth.transition.oauth-provider-contract.git-hub-maps-identity",
+    "authEvents": [
+      "MappedGitHub"
+    ]
+  },
+  {
+    "scenarioKey": "auth.scenario.oauth-provider-contract.git-hub-rejects-missing-subject",
+    "testType": "LagoVista.UserAdmin.Auth.Tests.OAuthProviderContractTests",
+    "testMethod": "GitHubRejectsMissingSubject",
+    "bindingKey": "auth.test-binding.oauth-provider-contract",
+    "evidence": "auth|auth.test-binding.oauth-provider-contract|auth.flow.oauth-provider-contract|auth.transition.oauth-provider-contract.git-hub-rejects-missing-subject",
+    "authEvents": [
+      "InvalidDataException"
+    ]
+  },
+  {
+    "scenarioKey": "auth.scenario.oauth-provider-contract.linked-in-maps-identity",
+    "testType": "LagoVista.UserAdmin.Auth.Tests.OAuthProviderContractTests",
+    "testMethod": "LinkedInMapsIdentity",
+    "bindingKey": "auth.test-binding.oauth-provider-contract",
+    "evidence": "auth|auth.test-binding.oauth-provider-contract|auth.flow.oauth-provider-contract|auth.transition.oauth-provider-contract.linked-in-maps-identity",
+    "authEvents": [
+      "MappedLinkedIn"
+    ]
+  },
+  {
+    "scenarioKey": "auth.scenario.oauth-provider-contract.linked-in-rejects-missing-subject",
+    "testType": "LagoVista.UserAdmin.Auth.Tests.OAuthProviderContractTests",
+    "testMethod": "LinkedInRejectsMissingSubject",
+    "bindingKey": "auth.test-binding.oauth-provider-contract",
+    "evidence": "auth|auth.test-binding.oauth-provider-contract|auth.flow.oauth-provider-contract|auth.transition.oauth-provider-contract.linked-in-rejects-missing-subject",
+    "authEvents": [
+      "InvalidDataException"
+    ]
+  },
+  {
+    "scenarioKey": "auth.scenario.oauth-provider-contract.google-maps-identity",
+    "testType": "LagoVista.UserAdmin.Auth.Tests.OAuthProviderContractTests",
+    "testMethod": "GoogleMapsIdentity",
+    "bindingKey": "auth.test-binding.oauth-provider-contract",
+    "evidence": "auth|auth.test-binding.oauth-provider-contract|auth.flow.oauth-provider-contract|auth.transition.oauth-provider-contract.google-maps-identity",
+    "authEvents": [
+      "MappedGoogle"
+    ]
+  },
+  {
+    "scenarioKey": "auth.scenario.oauth-provider-contract.google-rejects-missing-subject",
+    "testType": "LagoVista.UserAdmin.Auth.Tests.OAuthProviderContractTests",
+    "testMethod": "GoogleRejectsMissingSubject",
+    "bindingKey": "auth.test-binding.oauth-provider-contract",
+    "evidence": "auth|auth.test-binding.oauth-provider-contract|auth.flow.oauth-provider-contract|auth.transition.oauth-provider-contract.google-rejects-missing-subject",
+    "authEvents": [
+      "InvalidDataException"
+    ]
+  },
+  {
+    "scenarioKey": "auth.scenario.oauth-provider-contract.twitter-maps-identity",
+    "testType": "LagoVista.UserAdmin.Auth.Tests.OAuthProviderContractTests",
+    "testMethod": "TwitterMapsIdentity",
+    "bindingKey": "auth.test-binding.oauth-provider-contract",
+    "evidence": "auth|auth.test-binding.oauth-provider-contract|auth.flow.oauth-provider-contract|auth.transition.oauth-provider-contract.twitter-maps-identity",
+    "authEvents": [
+      "MappedTwitter"
+    ]
+  },
+  {
+    "scenarioKey": "auth.scenario.oauth-provider-contract.twitter-rejects-missing-subject",
+    "testType": "LagoVista.UserAdmin.Auth.Tests.OAuthProviderContractTests",
+    "testMethod": "TwitterRejectsMissingSubject",
+    "bindingKey": "auth.test-binding.oauth-provider-contract",
+    "evidence": "auth|auth.test-binding.oauth-provider-contract|auth.flow.oauth-provider-contract|auth.transition.oauth-provider-contract.twitter-rejects-missing-subject",
+    "authEvents": [
+      "InvalidDataException"
+    ]
+  },
+  {
+    "scenarioKey": "auth.scenario.oauth-provider-contract.twitter-requires-token-claims",
+    "testType": "LagoVista.UserAdmin.Auth.Tests.OAuthProviderContractTests",
+    "testMethod": "TwitterRequiresTokenClaims",
+    "bindingKey": "auth.test-binding.oauth-provider-contract",
+    "evidence": "auth|auth.test-binding.oauth-provider-contract|auth.flow.oauth-provider-contract|auth.transition.oauth-provider-contract.twitter-requires-token-claims",
+    "authEvents": [
+      "InvalidDataException"
+    ]
+  },
+  {
+    "scenarioKey": "auth.scenario.oauth-provider-contract.rejects-unknown-provider",
+    "testType": "LagoVista.UserAdmin.Auth.Tests.OAuthProviderContractTests",
+    "testMethod": "RejectsUnknownProvider",
+    "bindingKey": "auth.test-binding.oauth-provider-contract",
+    "evidence": "auth|auth.test-binding.oauth-provider-contract|auth.flow.oauth-provider-contract|auth.transition.oauth-provider-contract.rejects-unknown-provider",
+    "authEvents": [
+      "ArgumentNullException"
+    ]
+  }
+]
