@@ -226,7 +226,13 @@ namespace LagoVista.AspNetCore.Identity.Managers
             // ASP.NET Identity only issues the application cookie on successful full sign-in.
             // A two-factor challenge uses its separate scheme and cannot establish a binding.
             using var proof = _browserInstallation?.BeginProvenSignIn(appUser);
-            var signInResult = await _signinManager.PasswordSignInAsync(userName, loginRequest.Password, loginRequest.RememberMe, loginRequest.LockoutOnFailure);
+            // Identity does not count our passkey provider when deciding whether to issue a cookie.
+            var passkeyOnly = appUser.TwoFactorEnabled && String.IsNullOrEmpty(appUser.AuthenticatorKeySecretId);
+            var signInResult = passkeyOnly
+                ? await _signinManager.CheckPasswordSignInAsync(appUser, loginRequest.Password, loginRequest.LockoutOnFailure)
+                : await _signinManager.PasswordSignInAsync(userName, loginRequest.Password, loginRequest.RememberMe, loginRequest.LockoutOnFailure);
+            if (passkeyOnly && signInResult.Succeeded)
+                signInResult = Microsoft.AspNetCore.Identity.SignInResult.TwoFactorRequired;
             if (signInResult.Succeeded)
             {
                 var result = await CompleteSignInToAppAsync(appUser, Stopwatch.StartNew(), loginRequest.InviteId, loginRequest.EndUserAppOrgId);
@@ -240,7 +246,7 @@ namespace LagoVista.AspNetCore.Identity.Managers
                 return InvokeResult<AuthenticationResponse>.Create(new AuthenticationResponse
                 {
                     AuthenticationState = AuthenticationResponseState.MfaRequired,
-                    Provider = "totp",
+                    Provider = passkeyOnly ? "passkey" : "totp",
                     InviteId = loginRequest.InviteId ?? String.Empty
                 });
             }

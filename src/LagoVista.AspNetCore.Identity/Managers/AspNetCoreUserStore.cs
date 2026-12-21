@@ -30,8 +30,14 @@ namespace LagoVista.AspNetCore.Identity.Managers
         private readonly IAppUserRepo _userRepo;
         private readonly ISecureStorage _secureStorage;
 
-        public AspNetCoreUserStore(IAppUserRepo userRepo, ISecureStorage secureStorage)
+        private readonly LagoVista.UserAdmin.Interfaces.Repos.Security.Passkeys.IAppUserPasskeyCredentialRepo _passkeys;
+        private readonly IAppConfig _config;
+
+        public AspNetCoreUserStore(IAppUserRepo userRepo, ISecureStorage secureStorage,
+            LagoVista.UserAdmin.Interfaces.Repos.Security.Passkeys.IAppUserPasskeyCredentialRepo passkeys = null, IAppConfig config = null)
         {
+            _passkeys = passkeys;
+            _config = config;
             _userRepo = userRepo ?? throw new ArgumentNullException(nameof(userRepo));
             _secureStorage = secureStorage ?? throw new ArgumentNullException(nameof(secureStorage));
         }
@@ -210,6 +216,10 @@ namespace LagoVista.AspNetCore.Identity.Managers
 
             if (String.IsNullOrEmpty(user.AuthenticatorKeySecretId))
             {
+                if (user.TwoFactorEnabled && _passkeys != null && Uri.TryCreate(_config?.WebAddress, UriKind.Absolute, out var rp)
+                    && (await _passkeys.GetByUserAsync(user.Id, rp.Host))?.Any() == true)
+                    return null;
+
                 if (user.TwoFactorEnabled)
                     throw new InvalidOperationException("TOTP is enabled for the user but the authenticator key reference is missing.");
 
