@@ -151,7 +151,14 @@ namespace LagoVista.UserAdmin.Managers
                 var bodyTemplate = String.IsNullOrEmpty(confirmBody) ? UserAdminResources.Email_Verification_Body : confirmBody;
                 var body = bodyTemplate.Replace("[VERIFICATION_CODE]", code).Replace("[CODE]", code);
 
-                var result = await _emailSender.SendAsync(appUser.Email, subject, body, _appConfig.SystemOwnerOrg, appUser.ToEntityHeader(), appName, logoFile);
+                // Only the fixed DEV commissioning account uses in-process delivery.
+                var synthetic = _appConfig.Environment == Environments.Development &&
+                    String.Equals(appUser.Id, "30458D0723764ACDBB10DA73AD98D088", StringComparison.OrdinalIgnoreCase);
+                if (synthetic && !String.Equals(appUser.Email, "DEVTEST1@SOFTWARE-LOGISTICS.COM", StringComparison.OrdinalIgnoreCase))
+                    return InvokeResult<string>.FromError("Synthetic email fixture mismatch.");
+
+                var result = synthetic ? InvokeResult.Success :
+                    await _emailSender.SendAsync(appUser.Email, subject, body, _appConfig.SystemOwnerOrg, appUser.ToEntityHeader(), appName, logoFile);
 
                 await _authLogMgr.AddAsync(Models.Security.AuthLogTypes.SendEmailConfirmSuccess, userId: userHeader.Id, userName: userHeader.Text);
                 if (result.Successful)

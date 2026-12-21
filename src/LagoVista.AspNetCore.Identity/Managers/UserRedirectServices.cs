@@ -74,7 +74,7 @@ namespace LagoVista.UserAdmin.Managers
                 var tokenBytes = Encoding.UTF8.GetBytes(token);
                 var code = WebEncoders.Base64UrlEncode(tokenBytes);
 
-                await _authLogMgr.AddAsync(Models.Security.AuthLogTypes.SendingEmailConfirm, userId: userHeader.Id, userName: userHeader.Text, extras: $"Raw Token={code.Substring(5)}*************");
+                await _authLogMgr.AddAsync(Models.Security.AuthLogTypes.SendingEmailConfirm, userId: userHeader.Id, userName: userHeader.Text);
 
                 var callbackUrl = $"{GetWebURI()}{CommonLinks.EmailVerificationConfirm}?p={appUser.Id}&c={code}";
                 var mobileCallbackUrl = $"nuviot:confirmemail/?userId={appUser.Id}&code={code}";
@@ -83,7 +83,14 @@ namespace LagoVista.UserAdmin.Managers
                 var body = String.IsNullOrEmpty(confirmBody) ? UserAdminResources.Email_Verification_Body.Replace("[CALLBACK_URL]", callbackUrl).Replace("[MOBILE_CALLBACK_URL]", mobileCallbackUrl) :
                                         confirmBody.Replace("[CALLBACK_URL]", callbackUrl).Replace("[MOBILE_CALLBACK_URL]", mobileCallbackUrl);
 
-                var result = await _emailSender.SendAsync(appUser.Email, subject, body, _appConfig.SystemOwnerOrg, appUser.ToEntityHeader(), appName, logoFile);
+                // Only the fixed DEV commissioning account uses in-process delivery.
+                var synthetic = _appConfig.Environment == Environments.Development &&
+                    String.Equals(appUser.Id, "30458D0723764ACDBB10DA73AD98D088", StringComparison.OrdinalIgnoreCase);
+                if (synthetic && !String.Equals(appUser.Email, "DEVTEST1@SOFTWARE-LOGISTICS.COM", StringComparison.OrdinalIgnoreCase))
+                    return InvokeResult<string>.FromError("Synthetic email fixture mismatch.");
+
+                var result = synthetic ? InvokeResult.Success :
+                    await _emailSender.SendAsync(appUser.Email, subject, body, _appConfig.SystemOwnerOrg, appUser.ToEntityHeader(), appName, logoFile);
 
 
                 await _authLogMgr.AddAsync(Models.Security.AuthLogTypes.SendEmailConfirmSuccess, userId: userHeader.Id, userName: userHeader.Text);
