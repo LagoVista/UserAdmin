@@ -1,3 +1,4 @@
+using LagoVista.Core;
 using LagoVista.Core.Models;
 using LagoVista.Core.Validation;
 using LagoVista.UserAdmin.Interfaces.Managers;
@@ -167,7 +168,11 @@ namespace LagoVista.UserAdmin.Managers
             if (finish && resolved.Successful && newUser.EmailConfirmed && newUser.CurrentOrganization != null &&
                 !newUser.IsSystemAdmin && !newUser.TwoFactorEnabled && !newUser.IsAccountDisabled &&
                 (await _appUserManager.GetUserByExternalLoginAsync(providerType, identity.OAuthSubject))?.Id == newUser.Id)
+            {
                 await _sessions.SignInProvenUserAsync(newUser);
+                newUser.LastLogin = DateTime.UtcNow.ToJSONString();
+                await _appUserRepo.UpdateAsync(newUser);
+            }
             return resolved;
         }
 

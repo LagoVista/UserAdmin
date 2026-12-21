@@ -211,6 +211,14 @@ namespace LagoVista.UserAdmin.Managers
             using (var proof = _browserInstallation?.BeginProvenSignIn(appUser))
                 await _signInManager.SignInAsync(appUser, false);
 
+            if (_appConfig.Environment == Environments.Development)
+            {
+                appUser.LastLogin = DateTime.UtcNow.ToJSONString();
+                var saved = await _signInManager.UserManager.UpdateAsync(appUser);
+                if (!saved.Succeeded)
+                    return InvokeResult<string>.FromError("oauth_last_login_update_failed");
+            }
+
             if (!String.IsNullOrEmpty(returnUrl))
             {
                 if (returnUrl == "nuviot-mobile")
