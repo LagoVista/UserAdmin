@@ -33,9 +33,12 @@ namespace LagoVista.UserAdmin.Managers
         private readonly SignInManager<AppUser> _signInManager;
         private readonly UserManager<AppUser> _aspNetUserManager;
 
+        private readonly LagoVista.UserAdmin.Interfaces.Repos.Account.IPendingIdentityRepo _deliveryIdentities;
+
         public UserRedirectServices(UserManager<AppUser> userManager, IAppConfig appConfig, IEmailSender emailSender, IInviteUserRepo inviteRepo,
-                                    SignInManager<AppUser> signinManager, IAdminLogger adminLogger,IAuthenticationLogManager authLogMgr)
+                                    SignInManager<AppUser> signinManager, IAdminLogger adminLogger,IAuthenticationLogManager authLogMgr, LagoVista.UserAdmin.Interfaces.Repos.Account.IPendingIdentityRepo deliveryIdentities = null)
         {
+            _deliveryIdentities = deliveryIdentities;
             _appConfig = appConfig ?? throw new ArgumentNullException(nameof(appConfig));
             _aspNetUserManager = userManager ?? throw new ArgumentNullException(nameof(userManager));
             _adminLogger = adminLogger ?? throw new ArgumentNullException(nameof(adminLogger));
@@ -83,11 +86,29 @@ namespace LagoVista.UserAdmin.Managers
                 var body = String.IsNullOrEmpty(confirmBody) ? UserAdminResources.Email_Verification_Body.Replace("[CALLBACK_URL]", callbackUrl).Replace("[MOBILE_CALLBACK_URL]", mobileCallbackUrl) :
                                         confirmBody.Replace("[CALLBACK_URL]", callbackUrl).Replace("[MOBILE_CALLBACK_URL]", mobileCallbackUrl);
 
-                // Only the fixed DEV commissioning account uses in-process delivery.
+                // Never dispatch mail for the reserved DEV fixture address.
                 var synthetic = _appConfig.Environment == Environments.Development &&
                     String.Equals(appUser.Id, "30458D0723764ACDBB10DA73AD98D088", StringComparison.OrdinalIgnoreCase);
                 if (synthetic && !String.Equals(appUser.Email, "DEVTEST1@SOFTWARE-LOGISTICS.COM", StringComparison.OrdinalIgnoreCase))
                     return InvokeResult<string>.FromError("Synthetic email fixture mismatch.");
+
+                if (!synthetic && _appConfig.Environment == Environments.Development &&
+                    String.Equals(appUser.Email, "DEVTEST1@SOFTWARE-LOGISTICS.COM", StringComparison.OrdinalIgnoreCase))
+                {
+                    var identity = _deliveryIdentities == null ? null :
+                        await _deliveryIdentities.GetPendingIdentityByEmailAsync(appUser.Email.ToLowerInvariant());
+                    const string prefix = "APTIX DEV ";
+                    if (identity == null || identity.IsDeleted == true ||
+                        identity.RegisteredEmail != appUser.Email.ToLowerInvariant() ||
+                        identity.FlowType != global::Security.Models.PendingIdentityFlowType.Passkey ||
+                        identity.Status != global::Security.Models.PendingIdentityStatus.Resolved ||
+                        String.IsNullOrWhiteSpace(appUser.Id) || identity.ResolutionTargetUserId != appUser.Id ||
+                        String.IsNullOrWhiteSpace(identity.CorrelationId) ||
+                        identity.OrgName?.StartsWith(prefix, StringComparison.Ordinal) != true ||
+                        !Guid.TryParseExact(identity.OrgName.Substring(prefix.Length), "N", out _))
+                        return InvokeResult<string>.FromError("Synthetic registration ownership mismatch.");
+                    synthetic = true;
+                }
 
                 var result = synthetic ? InvokeResult.Success :
                     await _emailSender.SendAsync(appUser.Email, subject, body, _appConfig.SystemOwnerOrg, appUser.ToEntityHeader(), appName, logoFile);
