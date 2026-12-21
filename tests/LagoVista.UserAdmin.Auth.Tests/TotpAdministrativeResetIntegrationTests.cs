@@ -18,7 +18,6 @@ using System.Threading.Tasks;
 namespace LagoVista.UserAdmin.Auth.Tests
 {
     [TestFixture]
-    [Category("Integration")]
     public class TotpAdministrativeResetIntegrationTests
     {
         private const string Evidence = "auth|auth.test-binding.totp-management.admin-reset|auth.transition.totp-management.admin-reset-success";
@@ -56,6 +55,26 @@ namespace LagoVista.UserAdmin.Auth.Tests
             Assert.That(harness.Log.Events.First().Extras, Does.Contain(TargetId));
             Assert.That(harness.Log.Events.Last().UserId, Is.EqualTo(ActorId));
             Assert.That(harness.Log.Events.Last().Extras, Does.Contain(TargetId));
+            Assert.That(harness.Target.PasswordHash, Is.EqualTo("unchanged-test-value"));
+            Assert.That(harness.Target.Id, Is.EqualTo(TargetId));
+            TestContext.Out.WriteLine("APTIX_AUTH_PROOF:auth.scenario.totp-management.admin-reset-success;" + Evidence + ";" +
+                String.Join("|", harness.Log.Events.Select(evt => evt.Type.ToString())));
+        }
+
+        [Test]
+        public async Task OrgAdmin_CannotResetTargetOutsideOrganization()
+        {
+            var harness = CreateHarness(freshMfa: true, isOrgAdmin: true);
+            harness.Target.Organizations.Clear();
+            harness.Target.Organizations.Add(EntityHeader.Create("B3333333333333333333333333333333", "Other"));
+
+            var result = await harness.Service.ResetAsync(TargetId, harness.Organization, harness.ActorHeader);
+
+            Assert.That(result.Successful, Is.False);
+            Assert.That(result.ErrorMessage, Does.Contain("target_not_in_organization"));
+            Assert.That(harness.Target.TwoFactorEnabled, Is.True);
+            harness.SecureStorage.Verify(storage => storage.RemoveUserSecretAsync(It.IsAny<EntityHeader>(), It.IsAny<string>()), Times.Never);
+            harness.AppUserRepo.Verify(repo => repo.UpdateAsync(It.IsAny<AppUser>()), Times.Never);
         }
 
         [Test]
@@ -115,6 +134,7 @@ namespace LagoVista.UserAdmin.Auth.Tests
                 LastMfaDateTimeUtc = DateTime.UtcNow.ToString("O"),
                 LastTotpAcceptedTimeStep = 12345
             };
+            target.PasswordHash = "unchanged-test-value";
             target.Organizations.Add(organization);
 
             appUserRepo.Setup(repo => repo.FindByIdAsync(ActorId)).ReturnsAsync(actor);
