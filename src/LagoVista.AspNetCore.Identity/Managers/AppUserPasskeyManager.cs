@@ -208,14 +208,17 @@ namespace LagoVista.AspNetCore.Identity.Managers
 
         public async Task<InvokeResult<PasskeyBeginOptionsResponse>> BeginAuthenticationOptionsAsync(string userId, bool isStepUp, string passkeyUrl, EntityHeader org, EntityHeader user)
         {
+            var auditUser = string.Equals(user?.Id, userId, StringComparison.OrdinalIgnoreCase)
+                ? user : EntityHeader.Create(userId, userId);
+
             if (String.IsNullOrEmpty(userId)) throw new ArgumentNullException(nameof(userId));
 
-            await _authLogMgr.AddAsync(UserAdmin.Models.Security.AuthLogTypes.PasskeyAuthenticationOptionsSent, user, org);
+            await _authLogMgr.AddAsync(UserAdmin.Models.Security.AuthLogTypes.PasskeyAuthenticationOptionsSent, auditUser, org);
 
             var (rpId, origin) = GetRpIdAndOrigin();
             var safeUrl = NormalizePasskeyUrl(passkeyUrl);
 
-            await _authLogMgr.AddAsync(UserAdmin.Models.Security.AuthLogTypes.PasskeySetupStarted, user, org);
+            await _authLogMgr.AddAsync(UserAdmin.Models.Security.AuthLogTypes.PasskeySetupStarted, auditUser, org);
 
             var creds = await _credentialRepo.GetByUserAsync(userId, rpId);
 
@@ -224,7 +227,7 @@ namespace LagoVista.AspNetCore.Identity.Managers
 
             if (allowIds.Length == 0)
             {
-                await _authLogMgr.AddAsync(UserAdmin.Models.Security.AuthLogTypes.PasskeyAuthenticationOptionsBeginFailed, user, org, errors: "no_passkeys_registered");
+                await _authLogMgr.AddAsync(UserAdmin.Models.Security.AuthLogTypes.PasskeyAuthenticationOptionsBeginFailed, auditUser, org, errors: "no_passkeys_registered");
                 return InvokeResult<PasskeyBeginOptionsResponse>.FromError("no_passkeys_registered");
             }
 
@@ -261,35 +264,38 @@ namespace LagoVista.AspNetCore.Identity.Managers
 
             if (!storeResult.Successful)
             {
-                await _authLogMgr.AddAsync(UserAdmin.Models.Security.AuthLogTypes.PasskeyAuthenticationOptionsBeginFailed, user, org, errors: storeResult.ErrorMessage);
+                await _authLogMgr.AddAsync(UserAdmin.Models.Security.AuthLogTypes.PasskeyAuthenticationOptionsBeginFailed, auditUser, org, errors: storeResult.ErrorMessage);
                 return storeResult.ToInvokeResult<PasskeyBeginOptionsResponse>();
             }
 
             var payload = new PasskeyBeginOptionsResponse() { ChallengeId = storeResult.Result.Challenge.Id, Options = JToken.FromObject(options) };
 
-            await _authLogMgr.AddAsync(UserAdmin.Models.Security.AuthLogTypes.PasskeyAuthenticationOptionsBeginSent, user, org, challengeId: storeResult.Result.Challenge.Id);
+            await _authLogMgr.AddAsync(UserAdmin.Models.Security.AuthLogTypes.PasskeyAuthenticationOptionsBeginSent, auditUser, org, challengeId: storeResult.Result.Challenge.Id);
 
             return InvokeResult<PasskeyBeginOptionsResponse>.Create(payload);
         }
 
         public async Task<InvokeResult> CompleteAuthenticationAsync(string userId, PasskeyAuthenticationCompleteRequest payload, bool isStepUp, EntityHeader org, EntityHeader user)
         {
+            var auditUser = string.Equals(user?.Id, userId, StringComparison.OrdinalIgnoreCase)
+                ? user : EntityHeader.Create(userId, userId);
+
             if (String.IsNullOrEmpty(userId)) throw new ArgumentNullException(nameof(userId));
 
             if (payload == null)
             {
-                await _authLogMgr.AddAsync(UserAdmin.Models.Security.AuthLogTypes.PasskeyCompleteAuthenticationFailed, user, org, errors: "missing_assertion");
+                await _authLogMgr.AddAsync(UserAdmin.Models.Security.AuthLogTypes.PasskeyCompleteAuthenticationFailed, auditUser, org, errors: "missing_assertion");
                 return InvokeResult.FromError("missing_assertion");
             }
 
-            await _authLogMgr.AddAsync(UserAdmin.Models.Security.AuthLogTypes.PasskeyCompleteAuthenticationStart, user, org, assertionId: payload.Assertion?.Id);
+            await _authLogMgr.AddAsync(UserAdmin.Models.Security.AuthLogTypes.PasskeyCompleteAuthenticationStart, auditUser, org, assertionId: payload.Assertion?.Id);
 
             var (rpId, origin) = GetRpIdAndOrigin();
 
             string challengeId = payload.ChallengeId;
             if (String.IsNullOrEmpty(challengeId))
             {
-                await _authLogMgr.AddAsync(UserAdmin.Models.Security.AuthLogTypes.PasskeyCompleteAuthenticationFailed, user, org, errors: "missing_challenge_id", assertionId: payload.Assertion?.Id);
+                await _authLogMgr.AddAsync(UserAdmin.Models.Security.AuthLogTypes.PasskeyCompleteAuthenticationFailed, auditUser, org, errors: "missing_challenge_id", assertionId: payload.Assertion?.Id);
                 return InvokeResult.FromError("missing_challenge_id");
             }
 
@@ -297,13 +303,13 @@ namespace LagoVista.AspNetCore.Identity.Managers
             var validateChallenge = ValidateChallenge(challengeResult, PasskeyChallengePurpose.Authenticate, rpId, origin);
             if (!validateChallenge.Successful)
             {
-                await _authLogMgr.AddAsync(UserAdmin.Models.Security.AuthLogTypes.PasskeyCompleteAuthenticationFailed, user, org, errors: "validation_challenge_failed", challengeId: challengeId, assertionId: payload.Assertion?.Id);
+                await _authLogMgr.AddAsync(UserAdmin.Models.Security.AuthLogTypes.PasskeyCompleteAuthenticationFailed, auditUser, org, errors: "validation_challenge_failed", challengeId: challengeId, assertionId: payload.Assertion?.Id);
                 return validateChallenge;
             }
 
             if (!String.Equals(challengeResult.Result.Challenge.UserId, userId, StringComparison.Ordinal))
             {
-                await _authLogMgr.AddAsync(UserAdmin.Models.Security.AuthLogTypes.PasskeyCompleteAuthenticationFailed, user, org, errors: "challenge_user_mismatch", challengeId: challengeId, assertionId: payload.Assertion?.Id);
+                await _authLogMgr.AddAsync(UserAdmin.Models.Security.AuthLogTypes.PasskeyCompleteAuthenticationFailed, auditUser, org, errors: "challenge_user_mismatch", challengeId: challengeId, assertionId: payload.Assertion?.Id);
                 return InvokeResult.FromError("challenge_user_mismatch");
             }
 
@@ -331,13 +337,13 @@ namespace LagoVista.AspNetCore.Identity.Managers
             var stored = await _credentialRepo.FindByCredentialIdAsync(rpId, credentialId);
             if (stored == null)
             {
-                await _authLogMgr.AddAsync(UserAdmin.Models.Security.AuthLogTypes.PasskeyCompleteAuthenticationFailed, user, org, errors: "credential_not_found", challengeId: challengeId, credentialId: credentialId, assertionId: payload.Assertion?.Id);
+                await _authLogMgr.AddAsync(UserAdmin.Models.Security.AuthLogTypes.PasskeyCompleteAuthenticationFailed, auditUser, org, errors: "credential_not_found", challengeId: challengeId, credentialId: credentialId, assertionId: payload.Assertion?.Id);
                 return InvokeResult.FromError("credential_not_found");
             }
 
             if (!String.Equals(stored.UserId, userId, StringComparison.Ordinal))
             {
-                await _authLogMgr.AddAsync(UserAdmin.Models.Security.AuthLogTypes.PasskeyCompleteAuthenticationFailed, user, org, errors: "credential_user_mismatch", challengeId: challengeId, credentialId: stored.CredentialId, assertionId: payload.Assertion?.Id);
+                await _authLogMgr.AddAsync(UserAdmin.Models.Security.AuthLogTypes.PasskeyCompleteAuthenticationFailed, auditUser, org, errors: "credential_user_mismatch", challengeId: challengeId, credentialId: stored.CredentialId, assertionId: payload.Assertion?.Id);
                 return InvokeResult.FromError("credential_user_mismatch");
             }
 
@@ -360,7 +366,7 @@ namespace LagoVista.AspNetCore.Identity.Managers
             var updateResult = await _credentialRepo.UpdateSignCountAsync(userId, rpId, stored.CredentialId, res.SignCount, DateTime.UtcNow.ToJSONString());
             if (!updateResult.Successful)
             {
-                await _authLogMgr.AddAsync(UserAdmin.Models.Security.AuthLogTypes.PasskeyCompleteAuthenticationFailed, user, org, errors: "update_signcount_failed", challengeId: challengeId, credentialId: stored.CredentialId, assertionId: payload.Assertion?.Id);
+                await _authLogMgr.AddAsync(UserAdmin.Models.Security.AuthLogTypes.PasskeyCompleteAuthenticationFailed, auditUser, org, errors: "update_signcount_failed", challengeId: challengeId, credentialId: stored.CredentialId, assertionId: payload.Assertion?.Id);
                 return updateResult;
             }
 
@@ -374,7 +380,7 @@ namespace LagoVista.AspNetCore.Identity.Managers
                 }
             }
 
-            await _authLogMgr.AddAsync(UserAdmin.Models.Security.AuthLogTypes.PasskeyCompleteAuthenticationSuccess, user, org, challengeId: challengeId, credentialId: stored.CredentialId, assertionId: payload.Assertion?.Id);
+            await _authLogMgr.AddAsync(UserAdmin.Models.Security.AuthLogTypes.PasskeyCompleteAuthenticationSuccess, auditUser, org, challengeId: challengeId, credentialId: stored.CredentialId, assertionId: payload.Assertion?.Id);
 
             return InvokeResult.SuccessRedirect(NormalizePasskeyUrl(challengeResult.Result.Challenge.PasskeyUrl));
         }
