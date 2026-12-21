@@ -35,6 +35,12 @@ namespace LagoVista.UserAdmin.Repos.Repos.Account
             return identity.FirstOrDefault();
         }
 
+        public async Task<PendingIdentity> GetResolvedRegistrationAsync(string email, string userId)
+        {
+            var identities = await QueryAsync(rec => rec.RegisteredEmail == email && rec.ResolutionTargetUserId == userId && rec.IsDeleted != true);
+            return identities.SingleOrDefault();
+        }
+
         public Task UpdatePendingIndentiyAsync(PendingIdentity identity)
         {
             return UpsertDocumentAsync(identity);
