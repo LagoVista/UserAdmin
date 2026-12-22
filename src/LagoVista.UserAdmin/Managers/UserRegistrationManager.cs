@@ -87,7 +87,7 @@ namespace LagoVista.UserAdmin.Managers
                 }
             }
 
-            private static string ResolveUserName(RegisterUser newUser, ExternalLogin externalLogin)
+            internal static string ResolveUserName(RegisterUser newUser, ExternalLogin externalLogin, bool development)
             {
                 if (externalLogin != null)
                 {
@@ -95,6 +95,11 @@ namespace LagoVista.UserAdmin.Managers
                     {
                         throw new InvalidOperationException("ExternalLogin.UserName is required.");
                     }
+
+                    if (development && externalLogin.Provider.Value == ExternalLoginTypes.SLTesting &&
+                        externalLogin.UserName.StartsWith("fixture-", StringComparison.Ordinal) &&
+                        Guid.TryParseExact(externalLogin.UserName.Substring(8), "N", out _))
+                        return $"usr_{nameof(ExternalLoginTypes.SLTesting)}_{externalLogin.UserName}".ToUpperInvariant();
 
                     return $"usr_{externalLogin.Provider.Text}_{externalLogin.UserName}".ToUpper();
                 }
@@ -511,7 +516,7 @@ namespace LagoVista.UserAdmin.Managers
 
                 EnsureInviteOrOrgExclusive(newUser);
 
-                var userName = ResolveUserName(newUser, externalLogin);
+                var userName = ResolveUserName(newUser, externalLogin, _appConfig.Environment == Environments.Development);
 
                 // Validate request (implements external-login rules)
                 var validation = await ValidateCreateUserRequestAsync(newUser, externalLogin, userName);
