@@ -87,7 +87,7 @@ namespace LagoVista.UserAdmin.Managers
                 }
             }
 
-            internal static string ResolveUserName(RegisterUser newUser, ExternalLogin externalLogin, bool development)
+            private static string ResolveUserName(RegisterUser newUser, ExternalLogin externalLogin, bool development)
             {
                 if (externalLogin != null)
                 {

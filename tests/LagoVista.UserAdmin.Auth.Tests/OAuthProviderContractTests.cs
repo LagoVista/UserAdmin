@@ -31,18 +31,23 @@ namespace LagoVista.UserAdmin.Auth.Tests
         [Test]
         public void SyntheticRegistrationUsesStableProviderKeyOnlyInDevelopment()
         {
+            var resolver = typeof(PendingIdentityResolutionService).Assembly
+                .GetType("LagoVista.UserAdmin.Managers.UserRegistrationManager", true)
+                .GetMethod("ResolveUserName", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+            string Resolve(ExternalLogin external, bool development) =>
+                (string)resolver.Invoke(null, new object[] { null, external, development });
             var subject = "fixture-" + Guid.NewGuid().ToString("N");
             var login = new ExternalLogin
             {
                 Provider = EntityHeader<ExternalLoginTypes>.Create(ExternalLoginTypes.SLTesting),
                 UserName = subject, Id = subject
             };
-            Assert.That(UserRegistrationManager.ResolveUserName(null, login, true),
+            Assert.That(Resolve(login, true),
                 Is.EqualTo(("usr_SLTesting_" + subject).ToUpperInvariant()));
-            Assert.That(UserRegistrationManager.ResolveUserName(null, login, false),
+            Assert.That(Resolve(login, false),
                 Is.EqualTo($"usr_{login.Provider.Text}_{subject}".ToUpper()));
             login.Provider = EntityHeader<ExternalLoginTypes>.Create(ExternalLoginTypes.Microsoft);
-            Assert.That(UserRegistrationManager.ResolveUserName(null, login, true),
+            Assert.That(Resolve(login, true),
                 Is.EqualTo($"usr_{login.Provider.Text}_{subject}".ToUpper()));
         }
 
