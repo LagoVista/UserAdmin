@@ -184,6 +184,7 @@ namespace LagoVista.UserAdmin.Models.Orgs
         public LagoVistaIcon Icon { get; set; }
         public string Description { get; set; } 
 
+        [IgnoreOnMapTo("Subscription summaries are private, matching the domain model.")]
         public bool IsPublic { get; set; }  
         public string Name { get; set; }
         public string Key { get; set; }
