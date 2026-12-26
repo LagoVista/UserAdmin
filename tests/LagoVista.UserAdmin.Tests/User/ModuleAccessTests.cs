@@ -41,7 +41,7 @@ namespace LagoVista.UserAdmin.Tests.User
             _mod1.RootPath = null;
             var module = await AccessManager.GetUserModuleAsync(_mod1.Key, USER_ID, ORG_ID);
             Assert.AreEqual(_mod1.Id, module.Id);
-            Assert.AreEqual(_mod1.Key, module.RootPath);
+            Assert.AreEqual(_mod1.Key.ToString(), module.RootPath);
         }
 
         [TestMethod]
