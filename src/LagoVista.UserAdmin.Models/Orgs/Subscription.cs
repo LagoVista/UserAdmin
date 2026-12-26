@@ -48,7 +48,7 @@ namespace LagoVista.UserAdmin.Models.Orgs
         [FormField(LabelResource: UserAdminResources.Names.Subscription_Customer,  IsUserEditable: true, FieldType: FieldTypes.CustomerPicker, ResourceType: typeof(UserAdminResources), IsRequired: false)]
         public EntityHeader Customer { get; set; }
 
-        [MapTo("SubscriptionLevelId")]
+        [IgnoreOnMapTo("SubscriptionDTO does not persist a subscription level.")]
         public EntityHeader SubscriptionLevel { get; set; }
 
         public string PaymentTokenSecretId { get; set; }
