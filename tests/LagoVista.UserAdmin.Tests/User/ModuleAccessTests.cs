@@ -11,6 +11,57 @@ namespace LagoVista.UserAdmin.Tests.User
     public class ModuleAccessTests : SecurityBase
     {
         [TestMethod]
+        public async Task Should_Resolve_Root_Path_And_Preserve_Role_Access()
+        {
+            _mod1.RootPath = "ai";
+            AddModuleAccess(_role1, _mod1);
+            var module = await AccessManager.GetUserModuleAsync("ai", USER_ID, ORG_ID);
+            Assert.AreEqual(_mod1.Id, module.Id);
+            Assert.AreEqual(_mod1.Key, module.Key);
+            Assert.AreEqual(1, module.UserAccess.Read);
+            var legacy = await AccessManager.GetUserModuleAsync(_mod1.Key, USER_ID, ORG_ID);
+            Assert.AreEqual(module.Id, legacy.Id);
+            Assert.AreEqual(module.UserAccess.Read, legacy.UserAccess.Read);
+        }
+
+        [TestMethod]
+        public async Task Should_Prefer_Root_Path_Over_Another_Modules_Key()
+        {
+            _mod1.RootPath = _mod5.Key;
+            var module = await AccessManager.GetUserModuleAsync(_mod5.Key, USER_ID, ORG_ID);
+            Assert.AreEqual(_mod1.Id, module.Id);
+            var tree = await AccessManager.GetFullAppTreeForUserAsync(USER_ID, ORG_ID);
+            Assert.IsTrue(tree.Exists(mod => mod.Id == _mod5.Id));
+            Assert.IsFalse(tree.Exists(mod => mod.Id == _mod1.Id));
+        }
+
+        [TestMethod]
+        public async Task Should_Fall_Back_To_Key_For_Missing_Root_Path()
+        {
+            _mod1.RootPath = null;
+            var module = await AccessManager.GetUserModuleAsync(_mod1.Key, USER_ID, ORG_ID);
+            Assert.AreEqual(_mod1.Id, module.Id);
+            Assert.AreEqual(_mod1.Key, module.RootPath);
+        }
+
+        [TestMethod]
+        public async Task Should_Exclude_Deleted_Root_Path_And_Keep_Key_Fallback()
+        {
+            _mod1.RootPath = _mod5.Key;
+            _mod1.IsDeleted = true;
+            var module = await AccessManager.GetUserModuleAsync(_mod5.Key, USER_ID, ORG_ID);
+            Assert.AreEqual(_mod5.Id, module.Id);
+        }
+
+        [TestMethod]
+        public async Task Should_Preserve_Invalid_Module_Error()
+        {
+            var error = await Assert.ThrowsExceptionAsync<System.ArgumentException>(
+                () => AccessManager.GetUserModuleAsync("missing-module", USER_ID, ORG_ID));
+            Assert.AreEqual("Invalid Module: missing-module", error.Message);
+        }
+
+        [TestMethod]
         public async Task Should_Get_Non_Restricted_Module()
         {
             _mod5.RestrictByDefault = false;

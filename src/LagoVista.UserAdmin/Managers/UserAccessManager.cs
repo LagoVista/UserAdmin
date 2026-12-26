@@ -82,9 +82,15 @@ namespace LagoVista.UserAdmin.Managers
             return userModules.OrderBy(mod => mod.SortOrder).ToList();
         }
 
-        public async Task<Module> GetUserModuleAsync(string moduleKey, string userId, string orgId)
+        public Task<Module> GetUserModuleAsync(string moduleKey, string userId, string orgId)
         {
-            var module = await _moduleRepo.GetModuleByKeyAsync(moduleKey);
+            return GetUserModuleAsync(moduleKey, userId, orgId, resolveRootPath: true);
+        }
+
+        private async Task<Module> GetUserModuleAsync(string moduleKey, string userId, string orgId, bool resolveRootPath)
+        {
+            var module = resolveRootPath ? await _moduleRepo.GetModuleByRootPathAsync(moduleKey) : null;
+            module ??= await _moduleRepo.GetModuleByKeyAsync(moduleKey);
             if (module == null)
                 throw new ArgumentException($"Invalid Module: {moduleKey}");
 
@@ -360,7 +366,7 @@ namespace LagoVista.UserAdmin.Managers
 
                 foreach (var summary in summaries)
                 {
-                    var module = await GetUserModuleAsync(summary.Key, userId, orgId);
+                    var module = await GetUserModuleAsync(summary.Key, userId, orgId, resolveRootPath: false);
                     modules.Add(module);
                 }
 

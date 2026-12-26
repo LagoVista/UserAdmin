@@ -169,6 +169,12 @@ namespace LagoVista.UserAdmin.Tests
                 return Task.FromResult(Clone(_modules.SingleOrDefault(mod => mod.Key == key)));
             }
 
+            public Task<Module> GetModuleByRootPathAsync(string rootPath)
+            {
+                return Task.FromResult(Clone(_modules.SingleOrDefault(mod =>
+                    !String.IsNullOrWhiteSpace(rootPath) && mod.RootPath == rootPath && mod.IsDeleted != true)));
+            }
+
             public Task<Module> GetModuleByKeyAsync(string key, string orgId)
             {
                 return Task.FromResult(_modules.SingleOrDefault(mod => mod.Key == key && mod.OwnerOrganization.Id == orgId));

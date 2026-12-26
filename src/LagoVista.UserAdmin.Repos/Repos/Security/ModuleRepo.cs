@@ -22,6 +22,7 @@ namespace LagoVista.UserAdmin.Repos.Repos.Security
     {
         public const string ALL_MODULES_CACHE_KEY = "NUVIOT_ALL_MODULES";
         public const string MODULE_CACHE_KEY = "NUVIOT_MODULE_";
+        public const string MODULE_ROOT_PATH_CACHE_KEY = "NUVIOT_ROOT_PATH_MODULE_";
 
         private ICacheProvider _cacheProvider;
         private IAdminLogger _adminLogger;
@@ -37,6 +38,7 @@ namespace LagoVista.UserAdmin.Repos.Repos.Security
         {
             await _cacheProvider.RemoveAsync(ALL_MODULES_CACHE_KEY);
             await this.CreateDocumentAsync(module);
+            await InvalidateRootPathAsync(module.RootPath);
         }
 
         public async Task DeleteModuleAsync(string id)
@@ -46,6 +48,7 @@ namespace LagoVista.UserAdmin.Repos.Repos.Security
                 throw new ArgumentNullException(nameof(Module), id);
 
             await this.DeleteDocumentAsync(id);
+            await InvalidateRootPathAsync(module.RootPath);
       
             await _cacheProvider.RemoveAsync($"{MODULE_CACHE_KEY}_{module.Key}");
             await _cacheProvider.RemoveAsync(ALL_MODULES_CACHE_KEY);
@@ -122,6 +125,29 @@ namespace LagoVista.UserAdmin.Repos.Repos.Security
             }
         }
 
+        public async Task<Module> GetModuleByRootPathAsync(string rootPath)
+        {
+            if (String.IsNullOrWhiteSpace(rootPath))
+                return null;
+
+            var cacheKey = $"{MODULE_ROOT_PATH_CACHE_KEY}_{rootPath}";
+            var json = await _cacheProvider.GetAsync(cacheKey);
+            if (!String.IsNullOrEmpty(json))
+                return JsonConvert.DeserializeObject<Module>(json);
+
+            var module = (await QueryAsync(mod => mod.RootPath == rootPath && (!mod.IsDeleted.HasValue || mod.IsDeleted == false))).FirstOrDefault();
+            if (module != null)
+                await _cacheProvider.AddAsync(cacheKey, JsonConvert.SerializeObject(module));
+
+            return module;
+        }
+
+        private async Task InvalidateRootPathAsync(string rootPath)
+        {
+            if (!String.IsNullOrWhiteSpace(rootPath))
+                await _cacheProvider.RemoveAsync($"{MODULE_ROOT_PATH_CACHE_KEY}_{rootPath}");
+        }
+
         public async Task<Module> GetModuleByKeyAsync(string key, string orgId)
         {
             var module = (await QueryAsync(mod => mod.Key == key && mod.OwnerOrganization.Id == orgId)).FirstOrDefault();
@@ -134,9 +160,13 @@ namespace LagoVista.UserAdmin.Repos.Repos.Security
 
         public async Task UpdateModuleAsync(Module module)
         {
+            var previous = await GetDocumentAsync(module.Id, throwOnNotFound: false);
             await _cacheProvider.RemoveAsync(ALL_MODULES_CACHE_KEY);
             await _cacheProvider.RemoveAsync($"{MODULE_CACHE_KEY}_{module.Key}");
             await this.UpsertDocumentAsync(module);
+            await InvalidateRootPathAsync(previous?.RootPath);
+            if (previous?.RootPath != module.RootPath)
+                await InvalidateRootPathAsync(module.RootPath);
         }
 
         public async Task<ListResponse<ModuleSummary>> GetAllModulesAsync(ListRequest listRequest)
