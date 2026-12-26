@@ -18,10 +18,10 @@ namespace LagoVista.UserAdmin.Tests.User
             var module = await AccessManager.GetUserModuleAsync("ai", USER_ID, ORG_ID);
             Assert.AreEqual(_mod1.Id, module.Id);
             Assert.AreEqual(_mod1.Key, module.Key);
-            Assert.AreEqual(1, module.UserAccess.Read);
+            Assert.AreEqual(1, module.UserAccess.Read.Value);
             var legacy = await AccessManager.GetUserModuleAsync(_mod1.Key, USER_ID, ORG_ID);
             Assert.AreEqual(module.Id, legacy.Id);
-            Assert.AreEqual(module.UserAccess.Read, legacy.UserAccess.Read);
+            Assert.AreEqual(module.UserAccess.Read.Value, legacy.UserAccess.Read.Value);
         }
 
         [TestMethod]
