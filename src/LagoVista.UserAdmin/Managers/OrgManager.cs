@@ -787,6 +787,13 @@ namespace LagoVista.UserAdmin.Managers
                 return InvokeResult<Invitation>.FromErrors(UserAdminErrorCodes.InviteNameIsEmpty.ToErrorMessage());
             }
 
+            // Authorize against the authenticated workspace before reading or replacing invitations.
+            if (!String.IsNullOrEmpty(inviteViewModel.InviteToOrgId) && !String.Equals(inviteViewModel.InviteToOrgId, org.Id, StringComparison.OrdinalIgnoreCase))
+                return InvokeResult<Invitation>.FromError("The invitation organization no longer matches your current organization.");
+
+            var invitationId = Guid.NewGuid().ToId();
+            await AuthorizeAsync(user, org, "InviteUser", invitationId);
+
             if (await _orgUserRepo.QueryOrgHasUserByEmailAsync(org.Id, inviteViewModel.Email))
             {
                 var existingUser = await _appUserRepo.FindByEmailAsync(inviteViewModel.Email);
@@ -821,7 +828,7 @@ namespace LagoVista.UserAdmin.Managers
 
             var inviteModel = new Invitation()
             {
-                RowKey = Guid.NewGuid().ToId(),
+                RowKey = invitationId,
                 PartitionKey = org.Id,
                 OrganizationId = org.Id,
                 OrganizationName = org.Text,
@@ -841,7 +848,6 @@ namespace LagoVista.UserAdmin.Managers
                 CustomerContactId = inviteViewModel.CustomerContact?.Id,
             };
 
-            await AuthorizeAsync(user, org, "InviteUser", inviteModel.RowKey);
             inviteModel.OrganizationName = organization.Name;
 
             await _inviteUserRepo.InsertInvitationAsync(inviteModel);

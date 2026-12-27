@@ -1,0 +1,116 @@
+{
+  "$schema": "../schemas/client-interaction-card.schema.json",
+  "schemaVersion": "1.0",
+  "key": "client.interaction.invite-teammate",
+  "name": "Invite a teammate",
+  "summary": "Perform invite a teammate using the existing authenticated application API. The agent receives only a terminal outcome.",
+  "version": 1,
+  "maturity": "proposed",
+  "cardType": "general",
+  "directiveKey": "client.invite-teammate",
+  "invocation": {
+    "payloadMode": "none",
+    "notes": "No agent-supplied form data. Form state is client-owned; never solicit credentials in chat."
+  },
+  "controls": [
+    {
+      "id": "workspace",
+      "name": "Workspace",
+      "controlType": "display",
+      "finder": "display:workspace",
+      "required": true,
+      "sensitivity": "public"
+    },
+    {
+      "id": "name",
+      "name": "Name",
+      "controlType": "text-input",
+      "finder": "input:name",
+      "required": true,
+      "sensitivity": "personal"
+    },
+    {
+      "id": "email",
+      "name": "Email",
+      "controlType": "email-input",
+      "finder": "input:email",
+      "required": true,
+      "sensitivity": "personal"
+    },
+    {
+      "id": "message",
+      "name": "Message",
+      "controlType": "text-input",
+      "finder": "input:message",
+      "required": false,
+      "sensitivity": "personal"
+    }
+  ],
+  "actions": [
+    {
+      "id": "submit",
+      "name": "Submit",
+      "actionType": "button",
+      "finder": "action:submit"
+    },
+    {
+      "id": "cancel",
+      "name": "Cancel",
+      "actionType": "button",
+      "finder": "action:cancel"
+    }
+  ],
+  "presentationStates": [
+    "loading",
+    "ready",
+    "submitting",
+    "failed"
+  ],
+  "outcomes": [
+    {
+      "key": "succeeded",
+      "name": "Succeeded",
+      "summary": "The authoritative API confirmed success.",
+      "terminal": true
+    },
+    {
+      "key": "canceled",
+      "name": "Canceled",
+      "summary": "The person canceled before completion.",
+      "terminal": true
+    },
+    {
+      "key": "failed",
+      "name": "Failed",
+      "summary": "The operation could not be completed.",
+      "terminal": true
+    }
+  ],
+  "responseContract": {
+    "allowValue": false,
+    "allowedValueShapes": [],
+    "notes": "No form data, credentials, personal data, identifiers, or raw API responses cross the continuation boundary."
+  },
+  "platforms": {
+    "angularWeb": {
+      "status": "partial",
+      "repository": "softwarelogistics/ui-client-interactions",
+      "component": "InviteTeammateInteractionComponent",
+      "notes": "Verify the end-to-end DEV interaction before marking verified."
+    },
+    "reactNative": {
+      "status": "planned",
+      "repository": "nuviot/vtm-client"
+    }
+  },
+  "sourceReferences": [
+    {
+      "sourceType": "code",
+      "reference": "POST /api/org/inviteuser/send"
+    },
+    {
+      "sourceType": "decision",
+      "reference": "LagoVista/AI ddrs/AGN-000040 - Agent Client Directive.md"
+    }
+  ]
+}
