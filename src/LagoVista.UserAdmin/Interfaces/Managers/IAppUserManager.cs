@@ -46,6 +46,8 @@ namespace LagoVista.UserAdmin.Managers
         Task<ListResponse<UserInfoSummary>> GetDeviceUsersAsync(string deviceRepoId, EntityHeader org, EntityHeader user, ListRequest listRequest);
 
         Task<InvokeResult<AppUser>> UpdateBasicInformationAsync(BasicUserInfo basicInfo, EntityHeader user, EntityHeader org);
+        Task<InvokeResult<AppUser>> CompleteRegistrationProfileAsync(BasicUserInfo basicInfo, EntityHeader org, EntityHeader user);
+        Task<InvokeResult> UpdateProfileAsync(UserProfileUpdate profile, EntityHeader org, EntityHeader user);
 
         Task<AppUser> AssociateExternalLoginAsync(string userId, ExternalLogin external, EntityHeader user);
         Task<InvokeResult<AppUser>> RemoveExternalLoginAsync(string userId, string externalLoginId, EntityHeader user);

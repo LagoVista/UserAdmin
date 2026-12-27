@@ -467,7 +467,40 @@ namespace LagoVista.UserAdmin.Managers
             }
         }
 
-        public async Task<InvokeResult<AppUser>> UpdateBasicInformationAsync(BasicUserInfo basicInfo, EntityHeader org, EntityHeader user)
+        public Task<InvokeResult<AppUser>> UpdateBasicInformationAsync(BasicUserInfo basicInfo, EntityHeader org, EntityHeader user)
+            => CompleteRegistrationProfileAsync(basicInfo, org, user);
+
+        public async Task<InvokeResult> UpdateProfileAsync(UserProfileUpdate profile, EntityHeader org, EntityHeader user)
+        {
+            if (profile == null || String.IsNullOrWhiteSpace(profile.FirstName) || String.IsNullOrWhiteSpace(profile.LastName))
+                return InvokeResult.FromError("First name and last name are required.");
+
+            if (String.IsNullOrEmpty(user?.Id))
+                return InvokeResult.FromError("An authenticated user is required.");
+
+            var appUser = await _appUserRepo.FindByIdAsync(user.Id);
+            if (appUser == null)
+                return InvokeResult.FromError("Could not find the current user.");
+
+            await AuthorizeAsync(appUser, AuthorizeResult.AuthorizeActions.Update, user, org);
+            ApplyProfileNames(appUser, profile.FirstName.Trim(), profile.LastName.Trim());
+            await SaveProfileAndRefreshLoginAsync(appUser);
+            return InvokeResult.Success;
+        }
+
+        private static void ApplyProfileNames(AppUser appUser, string firstName, string lastName)
+        {
+            if (!String.IsNullOrEmpty(firstName)) appUser.FirstName = firstName;
+            if (!String.IsNullOrEmpty(lastName)) appUser.LastName = lastName;
+        }
+
+        private async Task SaveProfileAndRefreshLoginAsync(AppUser appUser)
+        {
+            await _appUserRepo.UpdateAsync(appUser);
+            await _signInManager.RefreshUserLoginAsync(appUser);
+        }
+
+        public async Task<InvokeResult<AppUser>> CompleteRegistrationProfileAsync(BasicUserInfo basicInfo, EntityHeader org, EntityHeader user)
         {
             if(basicInfo == null) throw new ArgumentNullException(nameof(basicInfo));
 
@@ -484,8 +517,7 @@ namespace LagoVista.UserAdmin.Managers
                 appUser.Email = basicInfo.Email.ToUpperInvariant();
             }
 
-            if (!String.IsNullOrEmpty(basicInfo.FirstName)) appUser.FirstName = basicInfo.FirstName;
-            if (!String.IsNullOrEmpty(basicInfo.LastName)) appUser.LastName = basicInfo.LastName;
+            ApplyProfileNames(appUser, basicInfo.FirstName, basicInfo.LastName);
             if(!string.IsNullOrEmpty(basicInfo.PhoneNumber)) appUser.PhoneNumber = basicInfo.PhoneNumber;
 
             var errs = new List<ErrorMessage>();
@@ -503,8 +535,7 @@ namespace LagoVista.UserAdmin.Managers
 
             _adminLogger.Trace($"{this.Tag()} - Updating basic information", basicInfo.FirstName.ToKVP("first"), basicInfo.LastName.ToKVP("last"), basicInfo.Email.ToKVP("email"), basicInfo.PhoneNumber.ToKVP("phone"));
 
-            await _appUserRepo.UpdateAsync(appUser);
-            await _signInManager.RefreshUserLoginAsync(appUser);
+            await SaveProfileAndRefreshLoginAsync(appUser);
             // Make sure we update after getting the link, as the link generation relies on the email being set correctly.
 
             return InvokeResult<AppUser>.Create(appUser, getLinkResult.Result);
