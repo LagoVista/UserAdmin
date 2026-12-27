@@ -56,7 +56,7 @@ namespace LagoVista.UserAdmin.Auth.Tests
             Assert.That(result.RedirectURL, Is.Null.Or.Empty);
             Assert.That(account.FirstName, Is.EqualTo("New"));
             Assert.That(account.LastName, Is.EqualTo("Person"));
-            Assert.That(account.Email, Is.EqualTo("test@example.invalid"));
+            Assert.That(account.Email, Is.EqualTo("TEST@EXAMPLE.INVALID"));
             Assert.That(account.EmailConfirmed, Is.True);
             Assert.That(account.PhoneNumber, Is.EqualTo("5550100"));
             Assert.That(account.PasswordHash, Is.EqualTo("synthetic-hash"));
