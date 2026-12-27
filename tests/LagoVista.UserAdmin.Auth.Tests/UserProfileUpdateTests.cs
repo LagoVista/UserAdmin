@@ -18,8 +18,8 @@ namespace LagoVista.UserAdmin.Auth.Tests
     [TestFixture]
     public class UserProfileUpdateTests
     {
-        private static readonly EntityHeader Org = EntityHeader.Create("org", "Organization");
-        private static readonly EntityHeader User = EntityHeader.Create("user", "User");
+        private static readonly EntityHeader Org = EntityHeader.Create("DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD", "Organization");
+        private static readonly EntityHeader User = EntityHeader.Create("CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC", "User");
 
         private static AppUserManager Manager(Mock<IAppUserRepo> repo, Mock<IUserRedirectServices> redirect, Mock<ISignInManager> signIn)
         {
