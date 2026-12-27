@@ -86,6 +86,7 @@ namespace LagoVista.UserAdmin.Repos
             services.AddScoped<IOwnedObjectRepo, OwnedObjectRepo>();
             services.AddScoped<IOrgLocationRepo, OrgLocationRepo>();
             services.AddScoped<IBusinessUnitRepo, BusinessUnitRepo>();
+            services.AddScoped<IConnectionProviderRepo, ConnectionProviderRepo>();
             services.AddScoped<IOrganizationRepo, OrganizationRepo>();
             services.AddScoped<IOrganizationLoaderRepo, OrganizationLoaderRepo>();
             services.AddScoped<ISubscriptionResourceRepo, SubscriptionResourceRepo>();

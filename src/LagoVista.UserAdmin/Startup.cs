@@ -26,6 +26,7 @@ namespace LagoVista.UserAdmin
             services.AddScoped<IAssetSetManager, AssetSetManager>();
             services.AddScoped<IScheduledDowntimeManager, ScheduledDowntimeManager>();
             services.AddScoped<IOAuthClientApplicationManager, OAuthClientApplicationManager>();
+            services.AddScoped<ConnectionProviderManager>();
             services.AddScoped<IHolidaySetManager, HolidaySetManager>();
             services.AddScoped<ISubscriptionManager, SubscriptionManager>();
             services.AddScoped<ISubscriptionLevelManager, SubscriptionLevelManager>();
