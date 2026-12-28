@@ -12,6 +12,12 @@ namespace LagoVista.UserAdmin.Models.Orgs
         public bool IsConfigured { get; set; }
     }
 
+    public sealed class ConnectionProviderType
+    {
+        public string Key { get; set; }
+        public string Name { get; set; }
+    }
+
     public sealed class ConnectionProviderSummary
     {
         public string Id { get; set; }

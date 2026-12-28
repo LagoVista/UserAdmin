@@ -46,6 +46,10 @@ namespace LagoVista.UserAdmin.Managers
         private async Task<ConnectionProvider> FindAsync(string id) =>
             (await RecordsAsync()).SingleOrDefault(x => String.Equals(x.Id.ToString(), id, StringComparison.OrdinalIgnoreCase));
 
+        public List<ConnectionProviderType> ListConnectorTypes() => connectors
+            .Select(x => new ConnectionProviderType { Key = x.ConnectorType, Name = x.DisplayName })
+            .OrderBy(x => x.Name).ToList();
+
         public async Task<List<ConnectionProviderSummary>> ListAsync() =>
             (await RecordsAsync()).OrderBy(x => x.Name).Select(Summary).ToList();
 
@@ -76,6 +80,8 @@ namespace LagoVista.UserAdmin.Managers
                 return InvokeResult<ConnectionProviderSummary>.FromError("This Connection Provider key already exists.");
             if (!creating && (!String.Equals(record.Key, key, StringComparison.Ordinal) || record.ConnectorType != type))
                 return InvokeResult<ConnectionProviderSummary>.FromError("Key and connector type are stable. Create a new connection for a different connector.");
+            if (creating && !connectors.Any(x => String.Equals(x.ConnectorType, type, StringComparison.OrdinalIgnoreCase)))
+                return InvokeResult<ConnectionProviderSummary>.FromError("Unknown connector type. Select a registered connector: " + String.Join(", ", ListConnectorTypes().Select(x => x.Key)) + ".");
             if (creating)
                 record = new ConnectionProvider { Key = stableKey, ConnectorType = type, OwnerOrganization = Owner,
                     CreatedBy = user, CreationDate = UtcTimestamp.Now, EntityType = nameof(ConnectionProvider) };
