@@ -116,6 +116,7 @@ namespace LagoVista.UserAdmin.Repos
                 .Index(r => r.InstanceKey));
             services.AddScoped<ILegacyAppInstanceReader, LegacyAppInstanceReader>();
             services.AddScoped<IAppInstanceRepo, AppInstanceRepo>();
+            services.AddScoped<AppInstanceBaselineReader>();
             services.AddConditionalOperationalDataStore<UserRoleOperationalRecord>(UserRoleRepo.ConfigureStorage);
             services.AddScoped<ILegacyUserRoleReader, LegacyUserRoleReader>();
             services.AddScoped<IUserRoleRepo, UserRoleRepo>();

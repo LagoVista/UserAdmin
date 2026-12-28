@@ -108,6 +108,50 @@ namespace LagoVista.UserAdmin.Auth.Tests
             Assert.Throws<ArgumentException>(() => AppInstanceRecord.FromModel(model, PlatformOrg));
         }
 
+        [TestCase(false, false, AppInstanceBaselinePresence.Neither)]
+        [TestCase(true, false, AppInstanceBaselinePresence.MongoOnly)]
+        [TestCase(false, true, AppInstanceBaselinePresence.LegacyOnly)]
+        [TestCase(true, true, AppInstanceBaselinePresence.Both)]
+        public async Task Inspect_Baseline_Only_Reads_Both_Stores(bool mongo, bool azure,
+            AppInstanceBaselinePresence expected)
+        {
+            var store = new Mock<IApplicationDataStore>(MockBehavior.Strict);
+            var legacy = new Mock<ILegacyAppInstanceReader>(MockBehavior.Strict);
+            var config = new Mock<IAppConfig>();
+            config.SetupGet(c => c.SystemOwnerOrg).Returns(PlatformOrg);
+            store.Setup(s => s.GetAsync<AppInstanceRecord>(It.IsAny<StorageKey>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(mongo ? AppInstanceRecord.FromModel(NewInstance(), PlatformOrg) : null);
+            legacy.Setup(r => r.GetLegacyAsync(UserId, InstanceId))
+                .ReturnsAsync(azure ? NewInstance() : null);
+
+            var actual = await new AppInstanceBaselineReader(store.Object, config.Object, legacy.Object)
+                .InspectAsync(UserId, InstanceId);
+
+            Assert.That(actual, Is.EqualTo(expected));
+            store.Verify(s => s.GetAsync<AppInstanceRecord>(It.IsAny<StorageKey>(), It.IsAny<CancellationToken>()),
+                Times.Once);
+            legacy.Verify(r => r.GetLegacyAsync(UserId, InstanceId), Times.Once);
+            store.VerifyNoOtherCalls();
+            legacy.VerifyNoOtherCalls();
+        }
+
+        [Test]
+        public void Inspect_Baseline_Rejects_Mismatched_Identity()
+        {
+            var store = new Mock<IApplicationDataStore>(MockBehavior.Strict);
+            var legacy = new Mock<ILegacyAppInstanceReader>(MockBehavior.Strict);
+            var config = new Mock<IAppConfig>();
+            config.SetupGet(c => c.SystemOwnerOrg).Returns(PlatformOrg);
+            var record = AppInstanceRecord.FromModel(NewInstance(), PlatformOrg);
+            record.UserPartition = "other";
+            store.Setup(s => s.GetAsync<AppInstanceRecord>(It.IsAny<StorageKey>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(record);
+            legacy.Setup(r => r.GetLegacyAsync(UserId, InstanceId)).ReturnsAsync(NewInstance());
+            Assert.ThrowsAsync<InvalidOperationException>(async () =>
+                await new AppInstanceBaselineReader(store.Object, config.Object, legacy.Object)
+                    .InspectAsync(UserId, InstanceId));
+        }
+
         private static AppInstance NewInstance()
             => new AppInstance(InstanceId, UserId)
             {
