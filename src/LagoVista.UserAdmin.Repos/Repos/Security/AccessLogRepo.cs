@@ -44,11 +44,12 @@ namespace LagoVista.UserAdmin.Repos.Repos.Security
 
         public void AddActivity(AccessLog accessLog)
         {
+            var caller = CaptureMissingOrganizationCaller(accessLog);
             _ = _bgServiceQueue.QueueBackgroundWorkItemAsync(async ct =>
             {
                 try
                 {
-                    PrepareForInsert(accessLog);
+                    PrepareForInsert(accessLog, caller);
                     await _store.InsertAsync(accessLog, ct).ConfigureAwait(false);
                 }
                 catch (Exception ex)
@@ -60,9 +61,10 @@ namespace LagoVista.UserAdmin.Repos.Repos.Security
 
         public Task AddActivityAsync(AccessLog accessLog)
         {
+            var caller = CaptureMissingOrganizationCaller(accessLog);
             return _bgServiceQueue.QueueBackgroundWorkItemAsync(async ct =>
             {
-                PrepareForInsert(accessLog);
+                PrepareForInsert(accessLog, caller);
                 await _store.InsertAsync(accessLog, ct).ConfigureAwait(false);
             });
         }
@@ -100,12 +102,21 @@ namespace LagoVista.UserAdmin.Repos.Repos.Security
                 .Between(start, end);
         }
 
-        private static void PrepareForInsert(AccessLog accessLog)
+        // The background queue loses the submitting call stack. Capture method names only on invalid records.
+        private static string CaptureMissingOrganizationCaller(AccessLog accessLog)
+        {
+            return accessLog != null && String.IsNullOrWhiteSpace(accessLog.OrganizationId)
+                ? new System.Diagnostics.StackTrace(false).ToString()
+                : null;
+        }
+
+        private static void PrepareForInsert(AccessLog accessLog, string caller)
         {
             if (accessLog == null) throw new ArgumentNullException(nameof(accessLog));
             if (String.IsNullOrWhiteSpace(accessLog.OrganizationId))
             {
-                throw new InvalidOperationException("AccessLog requires OrganizationId before it can be persisted.");
+                throw new InvalidOperationException("AccessLog requires OrganizationId before it can be persisted." +
+                    (caller == null ? String.Empty : $" Submission stack:{Environment.NewLine}{caller}"));
             }
 
             if (String.IsNullOrWhiteSpace(accessLog.Id)) accessLog.Id = Guid.NewGuid().ToString("N");
