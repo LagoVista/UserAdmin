@@ -74,6 +74,7 @@ namespace LagoVista.UserAdmin.Repos.Relational
                     .Include(usr => usr.CreatedByUser)
                     .Include(usr => usr.LastUpdatedByUser)
                     .Include(usr => usr.Customer)
+                    .Include(usr => usr.SubscriptionLevel)
                     .SingleOrDefaultAsync(usr => usr.Id == id.DbId);
 
                 return dto == null ? null : await _autoMapper.CreateAsync<SubscriptionDTO, Subscription>(dto, org, user);
@@ -120,6 +121,7 @@ namespace LagoVista.UserAdmin.Repos.Relational
                     .Include(usr => usr.CreatedByUser)
                     .Include(usr => usr.LastUpdatedByUser)
                     .Include(usr => usr.Customer)
+                    .Include(usr => usr.SubscriptionLevel)
                     .SingleOrDefaultAsync(usr => usr.OrganizationId == orgId && usr.Key == SubscriptionDTO.SubscriptionKey_Trial);
 
                 return dto == null ? null : await _autoMapper.CreateAsync<SubscriptionDTO, Subscription>(dto, org, user);
