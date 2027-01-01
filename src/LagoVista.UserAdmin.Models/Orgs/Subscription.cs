@@ -54,7 +54,7 @@ namespace LagoVista.UserAdmin.Models.Orgs
         public string PaymentTokenSecretId { get; set; }
 
         [IgnoreOnMapTo()]
-        [FormField(LabelResource: UserAdminResources.Names.Subscription_PaymentMethod, HelpResource:UserAdminResources.Names.Subscription_PaymentMethod_Help,  SecureIdFieldName: "PaymentTokenSecretId", IsUserEditable:false, FieldType: FieldTypes.Secret, ResourceType: typeof(UserAdminResources), IsRequired: true)]
+        [FormField(LabelResource: UserAdminResources.Names.Subscription_PaymentMethod, HelpResource:UserAdminResources.Names.Subscription_PaymentMethod_Help,  SecureIdFieldName: "PaymentTokenSecretId", IsUserEditable:false, FieldType: FieldTypes.Secret, ResourceType: typeof(UserAdminResources), IsRequired: false)]
         public string PaymentToken { get; set; }
 
 

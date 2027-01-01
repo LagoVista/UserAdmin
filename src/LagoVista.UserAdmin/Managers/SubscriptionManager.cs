@@ -200,7 +200,7 @@ namespace LagoVista.UserAdmin.Managers
 
             ValidationCheck(subscription, Actions.Update);
 
-            if (oldSubscription.PaymentToken != subscription.PaymentToken)
+            if (!String.IsNullOrWhiteSpace(subscription.PaymentToken) && oldSubscription.PaymentToken != subscription.PaymentToken)
             {
                 if (String.IsNullOrEmpty(oldSubscription.PaymentToken))
                 {
